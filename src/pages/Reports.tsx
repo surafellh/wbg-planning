@@ -1,3 +1,4 @@
+import { PillarContribution } from './PillarMatrix';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useData, byId, moduleOn, type DB, type Row } from '../lib/data';
@@ -321,17 +322,19 @@ export default function Reports() {
   if (!db || !unit) return null;
   const scope = can('seeGroup') && allUnits ? 'group' : 'unit';
   const us = scope === 'group' ? units.map(u => u.id) : [unit]; const name = scope === 'group' ? 'All units combined' : byId(db.org_units, unit)?.name || '';
-  const tabs: [string, string][] = line ? [['monthly', 'Monthly deliverables'], ['weekly', 'Weekly activities']] : [['summary', 'Summary'], ['okr', 'OKRs & goals'], ['org', 'Organisation & people'], ['monthly', 'Monthly deliverables'], ['weekly', 'Weekly activities'], ['fin', 'Financial']];
+  const tabs: [string, string][] = line ? [['monthly', 'Monthly deliverables'], ['weekly', 'Weekly activities']] : [['summary', 'Summary'], ['okr', 'OKRs & goals'], ['org', 'Organisation & people'], ['monthly', 'Monthly deliverables'], ['weekly', 'Weekly activities'], ['fin', 'Financial'], ['pillars', 'Pillar contribution']];
   return <Page title="Reports" desc="Operational, OKR, organisational, work and financial performance — for one unit or all units combined." help={<>
     <p><b>Summary</b> — each unit's OKR score, key-result status, revenue and budget use, deliverables and average person result for the period.</p>
     <p><b>OKRs & goals</b> — score by quarter and pillar, then every goal, objective or key result with target, actual and status (pace-adjusted while a period is running).</p>
     <p><b>Organisation & people</b> — every unit, department and division with its score per quarter, people and deliverables; people by performance band.</p>
     <p><b>Monthly deliverables</b> — every deliverable of the period line by line (owner, key result, weight, target, achieved, status, rating) or by person, with totals.</p><p><b>Weekly activities</b> — every activity of the chosen week line by line or by person, with totals, then the 8-week trend, departments and open blockers.</p>
     <p><b>Financial</b> — income statement (profitability), cash flow (cash positivity), monthly trends and plan vs actual by product group and budget line.</p>
+    <p><b>Pillar contribution</b> — how much of each Group pillar each unit delivers (each column adds to 100%); configured in Studio.</p>
     <p>Every table can be exported to CSV.</p></>}>
-    <div className="cmdbar"><UnitPicker allowAll /><span className="sp" />{tab !== 'fin' && tab !== 'weekly' && <PeriodPicker value={p} onChange={setP} />}</div>
+    <div className="cmdbar"><UnitPicker allowAll /><span className="sp" />{tab !== 'fin' && tab !== 'weekly' && tab !== 'pillars' && <PeriodPicker value={p} onChange={setP} />}</div>
     <div className="tabs" role="tablist">{tabs.map(([k, l]) => <button key={k} role="tab" className={tab === k ? 'on' : ''} onClick={() => setSp({ tab: k })}>{l}</button>)}</div>
     {tab === 'summary' && <Summary db={db} us={us} p={p} />}
+    {tab === 'pillars' && <PillarContribution />}
     {tab === 'okr' && <OkrReport db={db} us={us} p={p} />}
     {tab === 'org' && <OrgReport db={db} us={us} p={p} />}
     {line && <p className="note" style={{ marginBottom: 8 }}>Showing {byId(db.org_units, me?.org_unit_id)?.name} and the organisations below it.</p>}
