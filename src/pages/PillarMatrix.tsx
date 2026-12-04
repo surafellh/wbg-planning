@@ -10,7 +10,8 @@ import { Page, Cmd, Seg, NumIn, Pill } from '../lib/ui';
 export function pillarMatrix(db: DB) {
   const cfg = db.settings.pillar_contribution || {}; const alpha = Number(cfg.alpha ?? 0.5); const floorPct = Number(cfg.floor_pct ?? 2);
   const pillars = db.group_pillars.slice().sort((a, b) => a.sort - b.sort);
-  const units = db.org_units.filter(u => u.kind === 'unit' && u.active !== false);
+  const excl: string[] = Array.isArray(cfg.exclude) ? cfg.exclude : []; // aggregate units (e.g. Wagwago Corporate = all corporate functions) are not counted separately
+  const units = db.org_units.filter(u => u.kind === 'unit' && u.active !== false && !excl.includes(u.id));
   const sizeRaw = new Map(units.map(u => [u.id, Number(db.unit_size.find(s => s.unit_id === u.id)?.size) || 0]));
   const mx = Math.max(1, ...Array.from(sizeRaw.values())); const fl = mx * floorPct / 100;
   const size = new Map(units.map(u => [u.id, Math.max(sizeRaw.get(u.id) || 0, fl)]));
