@@ -9,15 +9,15 @@ import { PersonDrawer } from '../Performance';
 import { Thread } from '../../lib/social';
 
 export function Overview() {
-  const { db, unit, can, units, allUnits, line } = useData(); const [p, setP] = usePeriod(); if (!db || !unit) return null; const u = byId(db.org_units, unit)!; const all = can('seeGroup') && allUnits;
-  return <Page title="Overview" desc={all ? 'Operational and financial performance across all units.' : `${u.name}: operational and financial performance.`} help={<>
+  const { db, unit, can, units, scopeUnits, scopeLabel, allUnits, line } = useData(); const [p, setP] = usePeriod(); if (!db || !unit) return null; const u = byId(db.org_units, unit)!; const all = can('seeGroup') && allUnits;
+  return <Page title="Overview" desc={all ? `${scopeLabel}: operational and financial performance.` : `${u.name}: operational and financial performance.`} help={<>
     <h3>OKR score</h3><p>The average score of a unit's own objectives for the period chosen. Each objective's score is the weighted progress of its key results against the period target, blended (by its "own share") with the weighted score of the department and division objectives below it. So the unit score reflects the whole cascade, organisation first.</p>
     <h3>Key results</h3><p>All organisation key results — unit, department and division — with their status judged on pace: early in a quarter, less is expected. "Updated" shows how many check-in key results were updated in the last 30 days.</p>
     <h3>Financial performance</h3><p>Pick one unit, all combined, or compare units; months or quarters; and the metric (revenue, gross profit, margin, opex, EBITDA, operating profit, net income, cash). Plan comes from the annual plan; actuals from Finance; cash actuals from the weekly tracker's bank positions.</p></>}>
     <div className="cmdbar"><UnitPicker allowAll /><span className="sp" /><PeriodPicker value={p} onChange={setP} /></div>
     {all && <GroupBoard db={db} p={p} />}
     {!all && <Operational db={db} unit={unit} p={p} />}
-    {!line && <div style={{ marginTop: 12 }}><Financial db={db} units={all ? units.map(x => x.id) : [unit]} label={all ? 'All units combined' : u.name} /></div>}
+    {!line && <div style={{ marginTop: 12 }}><Financial db={db} units={all ? scopeUnits.map(x => x.id) : [unit]} label={all ? scopeLabel + ' combined' : u.name} /></div>}
   </Page>;
 }
 
