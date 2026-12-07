@@ -1,106 +1,106 @@
-"""Corporate functions: each objective (ERP OKR id) aligned to a Group pillar with a function-specific goal and the closest
-Group goal. Goals with no OKR id are proposed for pillars the function has no objective on yet. Prints SQL for Live."""
-import uuid, json, sys
-NS = uuid.UUID('6f1c1d2e-8a51-4c0e-9a57-7d2b1e0c0a11'); uid = lambda *p: str(uuid.uuid5(NS, '|'.join(map(str, p))))
-G = {  # function -> list of (group goal code, proposed goal, ERP OKR ids, why)
+"""Corporate functions: their OKR objectives (ERP OKR sections) aligned to all Group pillars through function goals, each
+linked to the closest Group goal. An objective is named by (ERP OKR id, objective title). Goals with no objective are proposed
+for pillars the function has nothing on yet. Prints the SQL (both Demo and Live)."""
+F = {
  'Corporate Supply Chain': [
-  ('III.1', 'Deliver efficient, cost-effective and timely procurement for all units', [4433], 'Objective: Achieve Operational Excellence in Supply Chain'),
-  ('III.3', 'Ensure compliant, transparent local sourcing', [], 'Covered through the department objective "Drive Efficient, Cost-Effective, and Compliant Local Procurement", which cascades from Wagwago Electric'),
-  ('I.2', 'Release working capital through sourcing savings and lean inventory', [], 'Proposed: no objective yet'),
-  ('II.2', 'Run procurement end to end in the ERP', [], 'Proposed: no objective yet'),
-  ('IV.1', 'Supply business units reliably and on time', [], 'Proposed: no objective yet'),
-  ('V.1', 'Build procurement and logistics competence', [], 'Proposed: no objective yet'),
-  ('VI.1', 'Build a qualified, strategic supplier base', [], 'Proposed: no objective yet'),
-  ('VII.4', 'Introduce sustainable and local sourcing', [], 'Proposed: no objective yet')],
+  ('I.2', 'Cut procurement cost through competitive sourcing', [(4390, 'Deliver 2% annual procurement cost savings'), (6013, 'Cost Optimization')]),
+  ('II.2', 'Digitalize the supply chain end to end', [(4433, 'Digitalize Supply Chain')]),
+  ('III.1', 'Shorten lead time and run procurement efficiently', [(4390, 'Develop strategic sourcing & reduce procurement lead time'), (6013, 'Procurement Efficiency'), (6013, 'Procurement Planning & Execution')]),
+  ('III.3', 'Ensure governance and compliance in procurement', [(4433, 'Strengthen Governance & Compliance')]),
+  ('IV.1', 'Supply business units reliably and on time', [(4390, 'Ensure reliable international supply & supplier performance'), (6013, 'Business Unit Support')]),
+  ('V.1', 'Build supply chain capability', [(4433, 'Develop Supply Chain Capability'), (6013, 'Team Performance')]),
+  ('VI.1', 'Build a strong, performing supplier base', [(4390, 'Strengthen supplier performance'), (6013, 'Supplier Management')]),
+  ('VII.3', 'Keep procurement transparent and ethical', [(6013, 'Procurement Compliance')])],
  'Group Finance Function': [
-  ('I.2', 'Allocate capital to the highest-return investments', [5985], 'Objective: Optimize Capital Allocation for Value Creation'),
-  ('I.1', 'Keep Group liquidity and cash ready for operations and investment', [5986], 'Objective: Ensure group liquidity & cash availability'),
-  ('I.1', 'Mobilize and use bank financing efficiently', [5987], 'Objective: Optimize bank financing & facility utilization'),
-  ('III.1', 'Secure timely LC and foreign currency for imports', [5988], 'Objective: Improve LC & foreign currency management for imports'),
-  ('I.2', 'Maximize returns on own-source funds', [5989], 'Objective: Maximize Return on Own-Source Funds'),
-  ('VI.4', 'Lower the cost of funds through strong banking partnerships', [5990], 'Objective: Reduce Cost of Funds & Bank Charges'),
-  ('II.2', 'Build innovative financing and finance analytics capability', [5991], 'Objective: Strengthen Research & Product Innovation Capability (Finance)'),
-  ('III.3', 'Standardize the Group planning and budgeting cycle', [5992], 'Objective: Institutionalize the Group annual planning & budgeting cycle'),
-  ('III.1', 'Deliver timely budget-vs-actual analysis for decisions', [5993], 'Objective: Deliver timely budget vs. actual performance analysis'),
-  ('I.2', 'Improve forecast accuracy for cash and capital decisions', [5994], 'Objective: Improve forecast accuracy'),
-  ('IV.1', 'Serve business units with timely finance support', [], 'Proposed: no objective yet'),
-  ('V.1', 'Build finance team capability', [], 'Proposed: no objective yet'),
-  ('VII.3', 'Strengthen financial sustainability and ESG reporting', [], 'Proposed: no objective yet')],
+  ('I.1', 'Keep Group liquidity and funding ready', [(5986, 'Ensure group liquidity & cash availability'), (5987, 'Optimize bank financing & facility utilization'), (5991, 'ELIMINATE FUNDING GAPS BETWEEN BU FINANCING COLLECTIONS AND THE IMPORT / LC PLAN'), (5375, 'Optimize Group Cash & Liquidity Management'), (5461, 'Optimize Group Cash & Liquidity Management')]),
+  ('I.2', 'Allocate capital and own funds for the best return', [(5985, 'Optimize Group Capital Structure & Cost of Funds'), (5989, 'Maximize Return on Own-Source Funds,'), (5994, 'IMPROVE FORECAST ACCURACY'), (5377, 'Strengthen CAPEX & Investment Performance Management'), (5463, 'Strengthen CAPEX & Investment Performance Management')]),
+  ('II.2', 'Automate FP&A data and reporting', [(5378, 'Improve FP&A Data, Automation & Process Efficiency'), (5464, 'Improve FP&A Data, Automation & Process Efficiency')]),
+  ('III.1', 'Run treasury, LC and FX operations efficiently', [(5988, 'Improve LC & foreign currency management for imports'), (5375, 'Improve Treasury Operations & Controls'), (5461, 'Improve Treasury Operations & Controls')]),
+  ('III.3', 'Standardize Group planning, budgeting and variance analysis', [(5992, 'INSTITUTIONALIZE THE GROUP ANNUAL PLANNING & BUDGETING CYCLE'), (5993, 'DELIVER TIMELY BUDGET VS. ACTUAL PERFORMANCE ANALYSIS'), (5377, 'Improve Budgeting, Forecasting & Financial Planning'), (5463, 'Improve Budgeting, Forecasting & Financial Planning')]),
+  ('IV.1', 'Give management and business units timely decision support', [(5377, 'Strengthen Management Reporting & Decision Support'), (5463, 'Strengthen Management Reporting & Decision Support'), (5376, 'Strengthen Treasury Reporting & Decision Support'), (5462, 'Strengthen Treasury Reporting & Decision Support')]),
+  ('V.1', 'Build finance team capability', []),
+  ('VI.4', 'Lower the cost of funds through strong banking partnerships', [(5990, 'Reduce Cost of Funds & Bank Charges'), (5376, 'Strengthen Funding & Banking Management'), (5462, 'Strengthen Funding & Banking Management')]),
+  ('VII.1', 'Protect financial resilience and profitability', [(5375, 'Strengthen Financial Risk Management'), (5461, 'Strengthen Financial Risk Management'), (5378, 'Improve Profitability & Cost Management'), (5464, 'Improve Profitability & Cost Management')])],
  'Group IA & BA': [
-  ('III.3', 'Standardize audit practice to professional standards', [4506], 'Objective: Strengthen Quality Excellence & Standardization'),
-  ('VI.4', 'Strengthen governance through audit readiness and corrective action', [4508], 'Objective: Strengthen external audit readiness and corrective action'),
-  ('V.2', 'Build the IA&BA function and accountability culture', [4509], 'Objective: Establish and operationalize IA&BA'),
-  ('I.2', 'Assure controls over capital and investment', [], 'Proposed: no objective yet'),
-  ('II.2', 'Use data analytics in audit', [], 'Proposed: no objective yet'),
-  ('IV.4', 'Assure customer-facing processes', [], 'Proposed: no objective yet'),
-  ('VII.3', 'Assure ethics and ESG compliance', [], 'Proposed: no objective yet')],
+  ('I.2', 'Assure controls over capital and investment', []),
+  ('II.2', 'Use data analytics in audit', []),
+  ('III.1', 'Plan and mobilize audit work on time', [(4509, 'Annual IA&BA Planning & Mobilization')]),
+  ('III.3', 'Standardize audit methodology and quality', [(4506, 'Maintain quality, capability and standardized methodology')]),
+  ('IV.4', 'Assure customer-facing processes', []),
+  ('V.2', 'Evaluate audit performance and plan ahead', [(4506, 'Evaluate performance and sustain forward planning')]),
+  ('VI.4', 'Strengthen governance through external audit readiness', [(4508, 'External Audit Readiness Assessment')]),
+  ('VII.3', 'Strengthen governance reporting to management and board', [(4508, 'Strengthen management reporting and governance communication')])],
  'Group Marketing Function': [
-  ('V.1', 'Build a capable, standardized marketing team', [4603], 'Objective: Build a high-performing and standardized marketing organization'),
-  ('IV.4', 'Build a trusted corporate brand', [4617], 'Objective: Build Customer Trust, Transparency & Community Impact'),
-  ('III.1', 'Harmonize business-unit marketing plans and reviews', [4618], 'Objective: Improve Efficiency, Quality & Throughput Across All Operations (marketing plans)'),
-  ('VI.1', 'Grow revenue through leads, corporate clients and partnerships', [4619], 'Objective: Establish High-Value Partnerships for Growth, Innovation & Market Access'),
-  ('II.2', 'Run marketing on ERP/CRM data', [4620], 'Objective: Strengthen Quality Excellence & Standardization (ERP/CRM data)'),
-  ('VII.2', 'Engage stakeholders and communities', [5995], 'Objective: Stakeholder engagement and corporate communication'),
-  ('IV.1', 'Execute market plans that improve customer experience', [5996], 'Objective: Market execution and excellence'),
-  ('IV.3', 'Commercialize new products and services', [6011], 'Objective: Commercialization Plan'),
-  ('I.1', 'Support investor and financier communication', [], 'Proposed: no objective yet')],
+  ('I.2', 'Identify new business opportunities for investment', [(5995, 'Identify business opportunities through external engagement and networking')]),
+  ('II.2', 'Run marketing on ERP/CRM data', [(4620, 'Build ERP/CRM-Integrated Marketing Data & Reporting'), (4620, 'Strengthen Quality Excellence & Standardization')]),
+  ('III.1', 'Harmonize business-unit marketing plans', [(4618, 'Implement a harmonized annual marketing business plan for each business unit.'), (4618, 'Improve Efficiency, Quality & Throughput Across All Operations'), (5996, 'Implement a harmonized annual marketing business plan for each business unit'), (6011, 'Implement a harmonized annual marketing business plan for each business unit.')]),
+  ('IV.2', 'Grow business through marketing', [(5996, 'Drive profitable business growth through marketing'), (6011, 'Drive profitable business growth through marketing')]),
+  ('IV.3', 'Commercialize new products and services', [(4619, 'Commercialization/business cases; achieve 90% success rate for prioritized launches'), (4619, 'Establish High-Value Partnerships for Growth, Innovation & Market Access')]),
+  ('IV.4', 'Build a trusted corporate brand', [(4617, 'Build a strong and consistent corporate brand'), (4617, 'Build Customer Trust, Transparency & Community Impact'), (5996, 'Build a strong and consistent corporate brand'), (6011, 'Build a strong and consistent corporate brand')]),
+  ('V.1', 'Build a capable, standardized marketing team', [(4603, 'Build a high-performing and standardized marketing organization'), (5995, 'Build a high-performing and standardized marketing organization'), (5996, 'Build a high-performing and standardized marketing organization'), (6011, 'Build a high-performing and standardized marketing organization')]),
+  ('V.2', 'Strengthen internal communication and coordination', [(5995, 'Strengthen internal communication and cross-functional coordination')]),
+  ('VI.1', 'Strengthen stakeholder engagement and partnerships', [(5995, 'Strengthen stakeholder engagement and strategic partnerships'), (5995, 'Improve stakeholder relationship monitoring and follow-up')]),
+  ('VII.2', 'Manage stakeholder and community relations', [(5995, 'Establish a comprehensive stakeholder mapping and management framework')])],
  'Group Research & Development': [
-  ('II.1', 'Deliver applied R&D and commercialize products', [4442], 'Objective: Build Applied R&D, Product Development & Commercialization Capability'),
-  ('I.2', 'Give investment decisions sound technical feasibility', [], 'Covered through the department objective "Technical feasibility"'),
-  ('III.2', 'Support plants with engineering delivery', [], 'Covered through the department objective "Engineering delivery"'),
-  ('V.1', 'Build technical talent', [], 'Covered through the department objective "Talent development and Technical Capability Building"'),
-  ('IV.3', 'Design products around customer needs', [], 'Proposed: no objective yet'),
-  ('VI.1', 'Partner with universities and technology partners', [], 'Proposed: no objective yet'),
-  ('VII.4', 'Develop solar and clean-energy solutions', [], 'Proposed: no objective yet')],
+  ('I.2', 'Enable investment decisions with technical feasibility', [(5071, 'TECHNICAL FEASIBILITY & INVESTMENT DECISION ENABLEMENT'), (5071, 'TECHNICAL FEASIBILITY')]),
+  ('II.1', 'Set R&D strategy and develop innovative solutions', [(4442, 'R&D Strategy Review and Approval'), (6159, 'Strengthen Innovation Solution Development'), (4494, 'Strengthen Innovative Solutions Development')]),
+  ('II.4', 'Run a gated, disciplined R&D project process', [(4442, 'Project Gate Preparation and Implementation')]),
+  ('III.1', 'Review, approve and monitor R&D projects', [(4442, 'Project review , Approval and Monitoring')]),
+  ('III.2', 'Deliver engineering projects to technical excellence', [(4443, 'ENGINEERING PROJECT DELIVERY & TECHNICAL EXCELLENCE'), (4443, 'ENGINEERING DELIVERY')]),
+  ('IV.3', 'Validate educational products with users', [(5965, 'Educational Digital Equipment Supply and Product Validation')]),
+  ('V.1', 'Build R&D technical capacity', [(4442, 'Capacity Building'), (5327, 'Talent development and Technical Capability Building')]),
+  ('V.2', 'Restructure R&D and build its systems', [(4442, 'Group Research and Development Restructuring'), (5465, 'Institutional System Building')]),
+  ('VI.1', 'Partner with universities and technology partners', []),
+  ('VII.4', 'Develop solar and clean-energy solutions', [(5780, 'Solar-Powered Solution Design')])],
  'Group Strategy Office': [
-  ('III.1', 'Make the strategy executable through an aligned AOP', [4404], 'Objective: Develop an Aligned Group AOP and Effectively Monitor Its Execution'),
-  ('VII.1', 'Refine the Group strategy for sustainable growth', [4430], 'Objective: Refine and Strengthen the Group Strategy for Sustainable Growth and Performance'),
-  ('III.3', 'Standardize performance planning and evaluation', [4468], 'Objective: Optimize Business Planning and Performance'),
-  ('VI.3', 'Align units into one Wagwago ecosystem', [4615, 4626], 'Objective: Drive Strategic Alignment and Execution'),
-  ('I.2', 'Direct capital to strategic priorities', [], 'Proposed: no objective yet (strategy office as capital allocator)'),
-  ('II.4', 'Run a disciplined innovation pipeline', [], 'Proposed: no objective yet'),
-  ('IV.1', 'Track market and competitor insight', [], 'Proposed: no objective yet'),
-  ('V.2', 'Build strategy execution capability in units', [], 'Proposed: no objective yet')],
+  ('I.2', 'Manage the Group project and risk portfolio', [(4430, "Manage the Group's project and risk portfolio")]),
+  ('II.4', 'Run a disciplined innovation pipeline', []),
+  ('III.1', 'Plan and coordinate the Group AOP', [(4404, 'Ensure Effective Group AOP Planning, Alignment, Coordination, and Reporting'), (4468, 'Ensure effective and timely preparation of the Annual Operating Plan (AOP)')]),
+  ('III.3', 'Monitor, report and evaluate performance', [(4468, 'Strengthen periodic performance monitoring, reporting, and evaluation'), (4615, 'Strengthen strategy execution monitoring and accountability'), (4626, 'Strengthen strategy execution monitoring and accountability')]),
+  ('IV.1', 'Track competitors for the business units', [(4626, 'conduct competitor analysis semi-annually for prioritized BUs')]),
+  ('IV.2', 'Expand markets to East Africa', [(4430, 'Expand Marekets to East Africa')]),
+  ('V.1', 'Build strategy and planning capability', [(4626, 'Professional Capability development')]),
+  ('V.2', 'Drive corrective action and accountability', [(4404, 'Drive Effective Corrective Action and Performance Improvement Across Units'), (4468, 'Drive timely corrective actions and continuous performance improvement')]),
+  ('VI.3', 'Cascade one strategy across all units', [(4615, 'Ensure effective cascading and alignment of the business group strategy'), (4626, 'Ensure effective cascading and alignment of the business group strategy')]),
+  ('VII.1', 'Keep the Group strategy current', [(4430, 'Refine the Strategy and Update the Document to Reflect Key Changes'), (4615, 'Conduct regular strategy reviews and facilitate timely strategic adjustments'), (4626, 'Conduct regular strategy reviews and facilitate timely strategic adjustments')])],
  'Group Technology Office': [
-  ('II.2', 'Digitize Group processes on one ERP backbone', [4510, 4515], 'Objective: Drive Digital Transformation to Improve Cost, Speed & Scalability'),
-  ('II.3', 'Build the Super App and digital platforms', [4516, 4517], 'Objective: Achieve Digital Product Leadership & Platform Expansion'),
-  ('I.2', 'Prioritize technology investment by value', [], 'Proposed: no objective yet'),
-  ('III.2', 'Keep IT infrastructure reliable', [], 'Proposed: no objective yet'),
-  ('IV.2', 'Open digital channels for customers', [], 'Proposed: no objective yet'),
-  ('V.1', 'Build digital skills across the Group', [], 'Proposed: no objective yet'),
-  ('VI.1', 'Build technology partnerships', [], 'Proposed: no objective yet'),
-  ('VII.4', 'Secure and energy-efficient IT', [], 'Proposed: no objective yet')],
+  ('I.2', 'Realize value from technology investment', [(4510, 'Drive Value Realization & Tech-Enabled Growth')]),
+  ('II.2', 'Drive digital transformation, AI and platforms', [(4515, 'Drive Enterprise Digital Transformation, AI & Platform Innovation')]),
+  ('III.2', 'Keep architecture secure and platforms reliable', [(4516, 'Strengthen Enterprise Architecture, Cybersecurity & Platform Reliability')]),
+  ('IV.2', 'Open digital channels for customers', []),
+  ('V.1', 'Build technology governance, data and people capability', [(4517, 'Build Technology Governance, Data Capability & Human Capital')]),
+  ('VI.1', 'Build technology partnerships', []),
+  ('VII.4', 'Secure and energy-efficient IT', [])],
  'HR and General Service': [
-  ('V.1', 'Attract and develop the talent the Group needs', [4485], 'Objective: Strategic Talent Management (Acquisition & Development)'),
-  ('V.2', 'Plan the workforce and manage performance', [4486], 'Objective: Strategic HR Planning & Performance Management'),
-  ('II.2', 'Digitize HR and administration', [4487], 'Objective: Digital HR and Administration'),
-  ('V.3', 'Build an engaged, healthy workforce', [4488], 'Objective: Employee Engagement & Wellbeing'),
-  ('III.2', 'Maintain safe, reliable facilities', [4489], 'Objective: Enhance Facility Management Operation'),
-  ('III.1', 'Run the fleet efficiently at lower cost', [4490, 5425], 'Objective: Enhance Fleet Management Operation / Fleet Operations & Transport Management'),
-  ('I.2', 'Keep people cost within budget', [], 'Proposed: no objective yet'),
-  ('IV.1', 'Serve employees and units with fast HR services', [], 'Proposed: no objective yet'),
-  ('VI.1', 'Partner with universities and training providers', [], 'Proposed: no objective yet'),
-  ('VII.2', 'Ensure a safe, fair and compliant workplace', [], 'Proposed: no objective yet')],
+  ('I.2', 'Use assets and resources efficiently', [(5425, 'Maximize Asset Performance and Resource Efficiency'), (4688, 'Maximize Asset Performance and Resource Efficiency')]),
+  ('II.2', 'Digitize HR and administration', [(4487, 'Digital HR and Administration')]),
+  ('III.1', 'Run the fleet efficiently', [(4490, 'Enhance Fleet Management Operation')]),
+  ('III.2', 'Maintain safe, reliable facilities', [(4489, 'Enhance Facility Management Operation')]),
+  ('IV.1', 'Deliver available fleet and facility services to units', [(4688, 'Deliver High-Availability Fleet and Facility Services')]),
+  ('V.1', 'Attract and develop talent', [(4485, 'Strategic Talent Management (Acquisition & Development)'), (4439, 'Build Continuous Learning & Innovation Workforce Mindset')]),
+  ('V.2', 'Plan the workforce and manage performance', [(4486, 'Strategic HR Planning & Performance Management')]),
+  ('V.3', 'Build an engaged, healthy workforce', [(4488, 'Employee Engagement & Wellbeing')]),
+  ('VI.1', 'Partner with universities and training providers', []),
+  ('VII.2', 'Achieve zero-harm safety and compliance', [(4685, 'Achieve Zero-Harm Safety, Strict Compliance, and Partner Accountability')])],
  'PMO': [
-  ('I.2', 'Deliver capital projects on time and within budget', [4669], 'Objective: Ensure effective project delivery and measurable results through strong M&E'),
-  ('VI.4', 'Govern the project portfolio with clear accountability', [4670], 'Objective: Ensure Operational Plan Alignment'),
-  ('II.2', 'Deliver digital projects on time', [4675], 'Objective (Digital PMO): Ensure Efficient and Successful Project Delivery'),
-  ('III.3', 'Standardize project governance and reporting', [4676], 'Objective (Digital PMO): Align Projects with Organizational Strategy and Enhance Governance'),
-  ('IV.1', 'Keep sponsors and business units satisfied with project delivery', [], 'Proposed: no objective yet'),
-  ('V.1', 'Build project management capability', [], 'Proposed: no objective yet'),
-  ('VII.1', 'Realize project benefits and sustainability outcomes', [], 'Proposed: no objective yet')],
- 'Lead Executive Assistance (LEA)': [
-  ('VI.3', 'Coordinate the CEO office across units', [4454], 'Objective: Build a Unified Wagwago Ecosystem')],
+  ('I.2', 'Protect schedule, cost and capital efficiency', [(4669, 'Protect schedule, cost and capital efficiency')]),
+  ('II.2', 'Deliver the digital, ERP, BPM and OD portfolio', [(4675, 'Deliver the digital, ERP, BPM and OD portfolio'), (4676, 'Integrate enterprise data and executive dashboards')]),
+  ('III.3', 'Assure solution quality and readiness', [(4675, 'Drive solution quality, security and operational readiness')]),
+  ('IV.1', 'Achieve adoption and business value for users', [(4675, 'Achieve adoption, reliability and measurable business value')]),
+  ('V.1', 'Build a capable, digital PMO', [(4670, 'Build a capable, digital and continuously improving PMO'), (4676, 'Build sustainable digital delivery capability and knowledge transfer')]),
+  ('V.2', 'Secure portfolio knowledge and succession', [(4670, 'Institutionalize portfolio knowledge, succession and organizational resilience')]),
+  ('VI.4', 'Govern risk, stakeholders, change and vendors', [(4670, 'Lead risk, stakeholder and change governance'), (4676, 'Strengthen digital governance and vendor performance')]),
+  ('VII.1', 'Deliver the portfolio and realize enterprise value', [(4669, 'Deliver the strategic portfolio and realize enterprise value')])],
 }
-units, gg, gp = json.load(open(sys.argv[1]))  # {name:id}, {code:id}, {pillar code: (id,name,sort)}
-out = ['-- unit pillars mirror the Group pillars for each corporate function (Live)']
-for u, goals in G.items():
-    uidu = units[u]
-    for pc, (pid, pname, sort) in gp.items():
-        out.append(f"insert into public.unit_pillars(id,unit_id,code,name,sort,space) values ('{uid('live-up', uidu, pc)}','{uidu}','{pc}','{pname.replace(chr(39), chr(39)*2)}',{sort},'live') on conflict (id) do update set name=excluded.name;")
-    for i, (code, name, okrs, why) in enumerate(goals):
-        pc = code.split('.')[0]; gid = uid('live-ug', uidu, code, name)
-        arr = "'{" + ','.join(map(str, okrs)) + "}'::int[]"
-        desc = why.replace("'", "''")
-        out.append(f"insert into public.unit_goals(id,pillar_id,unit_id,code,name,description,group_goal_id,link_confirmed,sort,space,erp_okr_ids) values ('{gid}','{uid('live-up', uidu, pc)}','{uidu}','{code}','{name.replace(chr(39), chr(39)*2)}','{desc}','{gg[code]}',false,{i},'live',{arr}) on conflict (id) do update set name=excluded.name, description=excluded.description, group_goal_id=excluded.group_goal_id, erp_okr_ids=excluded.erp_okr_ids;")
-print('\n'.join(out))
+import re
+def key(okr, t):  # must match public.objective_key()
+    t = re.sub(r'\s+', ' ', t.strip().strip('" ').strip()).lower()
+    return f'{okr}|{t[:40]}'
+q = lambda s: "'" + s.replace("'", "''") + "'"
+rows = []
+for u, goals in F.items():
+    for i, (code, name, objs) in enumerate(goals):
+        keys = '{' + ','.join('"' + key(o, t).replace('"', '\\"') + '"' for o, t in objs) + '}'
+        why = 'Objectives: ' + '; '.join(t for _, t in objs) if objs else 'Proposed: no objective on this pillar yet'
+        rows.append(f"({q(u)},{q(code)},{q(name)},{q(keys)},{q(why)},{i})")
+print(',\n'.join(rows))
