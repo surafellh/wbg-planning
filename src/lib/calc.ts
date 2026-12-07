@@ -440,3 +440,24 @@ export function needsFor(db: DB, unit: string, q: number) {
   let run = 0;
   return { funds: f, list: list.map(n => { run += n.amount; const tier = run <= Number(f.confirmed) ? 'Funded' : run <= Number(f.confirmed) + Number(f.expected) ? 'Conditional' : 'Backlog'; return { ...n, cum: run, tier, rank: rank(n.key) }; }) };
 }
+
+/** Progress of an ERP annual activity up to month m (1 = Jul … 12 = Jun), by its calculation method:
+ *  sum = total actual ÷ total plan; average = average actual ÷ average plan over the months planned so far;
+ *  last = latest actual ÷ latest planned value (last_regressive: plan ÷ actual, lower is better).
+ *  A planned month with no actual counts as 0. Returns null when nothing is planned up to m. */
+export function activityProgress(a: Row, m: number): { plan: number | null; actual: number | null; pct: number | null; reported: boolean } {
+  const P = Array.from({ length: 12 }, (_, i) => Number((a.monthly || [])[i]) || 0);
+  const A: (number | null)[] = Array.from({ length: 12 }, (_, i) => { const v = (a.actual_monthly || [])[i]; return v == null ? null : Number(v); });
+  const idx = Array.from({ length: m }, (_, i) => i).filter(i => P[i] > 0);
+  const reported = A.slice(0, m).some(v => v != null && v !== 0);
+  if (!idx.length) return { plan: null, actual: null, pct: null, reported };
+  const logic = String(a.target_logic || 'average');
+  let plan: number, actual: number;
+  if (logic === 'sum') { plan = sum(idx.map(i => P[i])); actual = sum(A.slice(0, m)); }
+  else if (logic.startsWith('last')) { const i = idx[idx.length - 1]; plan = P[i]; const j = [...Array(m).keys()].reverse().find(x => A[x] != null && A[x] !== 0); actual = j != null ? A[j]! : 0; }
+  else { plan = sum(idx.map(i => P[i])) / idx.length; actual = sum(idx.map(i => A[i] || 0)) / idx.length; }
+  const pct = logic === 'last_regressive' ? (actual > 0 ? Math.min(plan / actual, 1.2) : 0) : plan > 0 ? Math.min(actual / plan, 1.2) : null;
+  return { plan, actual, pct, reported };
+}
+/** Average activity achievement (each activity capped at 100%) of the activities due up to month m. */
+export function activitiesScore(acts: Row[], m: number): number | null { return avg(acts.map(a => activityProgress(a, m).pct).map(p => p == null ? null : Math.min(p, 1))); }
