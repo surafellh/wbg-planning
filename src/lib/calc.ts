@@ -123,6 +123,7 @@ export function monthlyValues(db: DB, k: Row): (number | null)[] {
 /** Target for a period, from monthly, quarterly or annual targets (whichever the key result uses). */
 export function krTarget(db: DB, k: Row, p: Period): number | null {
   const ms = periodMonths(p), a = aggOf(k);
+  if (k.measure === 'activities') return krActivityFigures(db, k, ms).plan;
   if (k.measure === 'plan') { const l = db.kr_plan_links.find(x => x.kr_id === k.id); const u = unitOfObjective(db, k.objective_id); return l && u ? planBy(db, u, l.section, ms, l.line_groups, false, l.metric) : null; }
   const mt = db.kr_month_targets.filter(t => t.kr_id === k.id);
   if (k.target_mode === 'monthly' && mt.length) { const v = ms.map(m => { const t = mt.find(x => x.month === m); return t ? Number(t.target) : null; }); return agg(v, a); }
@@ -141,6 +142,7 @@ export function krTarget(db: DB, k: Row, p: Period): number | null {
 /** Actual for a period (null when nothing has been recorded yet). */
 export function krActual(db: DB, k: Row, p: Period): number | null {
   const ms = periodMonths(p), a = aggOf(k);
+  if (k.measure === 'activities') { const cm = curMonth(); const done = ms.filter(m => m <= cm); return done.length ? krActivityFigures(db, k, done).actual : null; }
   if (k.measure === 'plan') { const l = db.kr_plan_links.find(x => x.kr_id === k.id); const u = unitOfObjective(db, k.objective_id); return l && u ? actualBy(db, u, l.section, ms, l.line_groups, l.metric) : null; }
   const mv = monthlyValues(db, k);
   if (a === 'latest') { for (let m = ms[ms.length - 1]; m >= 1; m--) if (mv[m - 1] != null) return mv[m - 1]; return null; }
@@ -172,6 +174,10 @@ export function krState(db: DB, k: Row, p: Period = currentPeriod('Q'), depth = 
     const due = p.full ? ds : ds.filter(d => d.month <= cm);
     target = sum(ds.map(d => Number(d.weight) || 1)); actual = sum(ds.filter(d => isAccepted(db, d)).map(d => Number(d.weight) || 1));
     progress = due.length ? weighted(due.map(d => [Number(d.weight) || 1, isAccepted(db, d) ? 1 : 0])) : null; toDate = true;
+  } else if (k.measure === 'activities') {
+    // the key result's result is the achievement of its activities, for the months of the period that have passed
+    const cm = curMonth(); const done = ms.filter(m => m <= cm); const f = krActivityFigures(db, k, done.length ? done : ms);
+    target = f.plan; actual = f.actual; progress = done.length ? f.pct : null; toDate = true;
   } else if (k.measure === 'plan') {
     const l = db.kr_plan_links.find(x => x.kr_id === k.id); const u = unitOfObjective(db, k.objective_id);
     if (l && u) { const last = lastActualMonth(db, u); const done = ms.filter(m => m <= last); target = planBy(db, u, l.section, ms, l.line_groups, false, l.metric); actual = done.length ? actualBy(db, u, l.section, done, l.line_groups, l.metric) : null; const t2 = done.length ? (p.full ? target : planBy(db, u, l.section, done, l.line_groups, false, l.metric)) : null; progress = ratioFor(k, actual, t2); toDate = true; }
@@ -445,19 +451,38 @@ export function needsFor(db: DB, unit: string, q: number) {
  *  sum = total actual ÷ total plan; average = average actual ÷ average plan over the months planned so far;
  *  last = latest actual ÷ latest planned value (last_regressive: plan ÷ actual, lower is better).
  *  A planned month with no actual counts as 0. Returns null when nothing is planned up to m. */
-export function activityProgress(a: Row, m: number): { plan: number | null; actual: number | null; pct: number | null; reported: boolean } {
+export function activityProgress(a: Row, m: number) { return activityIn(a, Array.from({ length: m }, (_, i) => i + 1)); }
+/** The same, over any set of months (a month, a quarter, the year to date). */
+export function activityIn(a: Row, months: number[]): { plan: number | null; actual: number | null; pct: number | null; reported: boolean } {
   const P = Array.from({ length: 12 }, (_, i) => Number((a.monthly || [])[i]) || 0);
   const A: (number | null)[] = Array.from({ length: 12 }, (_, i) => { const v = (a.actual_monthly || [])[i]; return v == null ? null : Number(v); });
-  const idx = Array.from({ length: m }, (_, i) => i).filter(i => P[i] > 0);
-  const reported = A.slice(0, m).some(v => v != null && v !== 0);
+  const ms = [...months].sort((x, y) => x - y).map(m => m - 1);
+  const idx = ms.filter(i => P[i] > 0);
+  const reported = ms.some(i => A[i] != null && A[i] !== 0);
   if (!idx.length) return { plan: null, actual: null, pct: null, reported };
   const logic = String(a.target_logic || 'average');
   let plan: number, actual: number;
-  if (logic === 'sum') { plan = sum(idx.map(i => P[i])); actual = sum(A.slice(0, m)); }
-  else if (logic.startsWith('last')) { const i = idx[idx.length - 1]; plan = P[i]; const j = [...Array(m).keys()].reverse().find(x => A[x] != null && A[x] !== 0); actual = j != null ? A[j]! : 0; }
+  if (logic === 'sum') { plan = sum(idx.map(i => P[i])); actual = sum(ms.map(i => A[i] || 0)); }
+  else if (logic.startsWith('last')) { const i = idx[idx.length - 1]; plan = P[i]; const j = [...ms].reverse().find(x => A[x] != null && A[x] !== 0); actual = j != null ? A[j]! : 0; }
   else { plan = sum(idx.map(i => P[i])) / idx.length; actual = sum(idx.map(i => A[i] || 0)) / idx.length; }
   const pct = logic === 'last_regressive' ? (actual > 0 ? Math.min(plan / actual, 1.2) : 0) : plan > 0 ? Math.min(actual / plan, 1.2) : null;
   return { plan, actual, pct, reported };
+}
+/** Operating-plan activities that measure a key result (people left out of OKR measurement are skipped). */
+export function krActivities(db: DB, k: Row): Row[] {
+  const ck = `ka${k.id}`; if (db.cache.has(ck)) return db.cache.get(ck);
+  const r = db.activity_plan_lines.filter(a => a.key_result_id === k.id && a.erp_activity_id != null && !db.positions.find(x => x.id === a.owner_position_id)?.okr_excluded);
+  db.cache.set(ck, r); return r;
+}
+/** Plan and actual of a key result measured by activities, over a set of months: the activity's own figures when there is one,
+ *  the total when all are added-up activities in the same unit of measure, otherwise none (the score is still the average achievement). */
+export function krActivityFigures(db: DB, k: Row, months: number[]): { plan: number | null; actual: number | null; pct: number | null } {
+  const acts = krActivities(db, k); const rs = acts.map(a => activityIn(a, months));
+  const pct = avg(rs.map(r => r.pct == null ? null : Math.min(r.pct, 1)));
+  const addable = acts.length === 1 || (acts.every(a => a.target_logic === 'sum') && new Set(acts.map(a => a.uom || '')).size === 1);
+  if (!addable) return { plan: null, actual: null, pct };
+  const ok = rs.filter(r => r.plan != null);
+  return { plan: ok.length ? sum(ok.map(r => r.plan!)) : null, actual: ok.length ? sum(ok.map(r => r.actual || 0)) : null, pct };
 }
 /** Average activity achievement (each activity capped at 100%) of the activities due up to month m. */
 export function activitiesScore(acts: Row[], m: number): number | null { return avg(acts.map(a => activityProgress(a, m).pct).map(p => p == null ? null : Math.min(p, 1))); }

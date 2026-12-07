@@ -193,7 +193,7 @@ export function readErpExport(buf: ArrayBuffer, db: { org_units: R[]; positions:
         const title = clean(l.key_result); if (!title) continue;
         i++; const id = uid(space + '-kr', l.id); const o = person(l.employee_id, u, org) || owner;
         krOf.set(String(l.id), [id, o, u, org]);
-        key_results.push({ id, objective_id: sec.id, title, weight: num(l.weight), owner_position_id: o, measure: 'manual', kr_type: 'cumulative', aggregation: 'average',
+        key_results.push({ id, objective_id: sec.id, title, weight: num(l.weight), erp_weight: num(l.weight), owner_position_id: o, measure: 'manual', kr_type: 'cumulative', aggregation: 'average',
           direction: 'increase', target_mode: 'annual', state: 'active', erp_kr_text: [clean(l.expected_outcome), clean(l.standard)].filter(Boolean).join(' — ') || null,
           erp_line_id: toInt(l.id), erp_score: num(l.performance_score), erp_actual: num(l.actual_result), sort: i, space });
       }
