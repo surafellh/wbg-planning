@@ -128,6 +128,9 @@ function ErpRefresh() {
       const ids = new Set<string>(); const out: Row[] = []; let left = pre.objectives;
       while (left.length) { const ready = left.filter(r => !r.parent_objective_id || ids.has(r.parent_objective_id) || !left.some(x => x.id === r.parent_objective_id)); if (!ready.length) { out.push(...left); break; } ready.forEach(r => { ids.add(r.id); out.push(r); }); left = left.filter(r => !ids.has(r.id)); }
       await put('objectives', out); await put('key_results', pre.key_results); await put('activity_plan_lines', pre.activity_plan_lines);
+      // key results with activities are measured by them; weights at every level are set again from the ERP weights
+      for (const f of ['link_kr_activities', 'rebalance_weights']) { const { error } = await sb.rpc(f, { sp: SPACE }); if (error) throw new Error(`${f}: ${error.message}`); }
+      add('Key results linked to their activities; weights set at every level');
       add(`Done. ${SPACE === 'live' ? 'Live' : 'Demo'} now has this export.`); setPre(null); await reload();
     } catch (e: any) { add('Stopped — ' + e.message); }
     setBusy(false);
