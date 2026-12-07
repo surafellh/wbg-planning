@@ -101,7 +101,7 @@ function ByDepartment({ db, unit, p }: { db: DB; unit: string; p: Period }) {
 }
 
 export function GroupBoard({ db, p }: { db: DB; p: Period }) {
-  const { units, setUnit } = useData(); const nav = useNavigate(); const wk = ymd(weekStart(new Date())); const { open, setOpen, tg } = useOpen();
+  const { scopeUnits: units, setUnit } = useData(); const nav = useNavigate(); const wk = ymd(weekStart(new Date())); const { open, setOpen, tg } = useOpen();
   const rowOf = (id: string) => { const o = byId(db.org_units, id)!; const isU = o.kind === 'unit'; const ids = subtreeIds(db, id); const pos = new Set(db.positions.filter(x => ids.has(x.org_unit_id)).map(x => x.id)); const last = lastActualMonth(db, id); const ms = Array.from({ length: Math.max(last, 1) }, (_, i) => i + 1);
     const rp = isU ? planBy(db, id, 'rev', ms) : 0, ra = isU ? actualBy(db, id, 'rev', ms) : null; const ws = workStats(db, pos, wk); const krs = isU ? unitKrs(db, id) : subtreeKrs(db, id);
     const man = krs.filter(k => k.measure === 'manual'); const fresh = man.length ? man.filter(k => db.check_ins.some(c => c.kr_id === k.id && c.created_at > new Date(Date.now() - 30 * 864e5).toISOString())).length / man.length : null;
@@ -115,16 +115,16 @@ export function GroupBoard({ db, p }: { db: DB; p: Period }) {
 }
 
 export default function Home() {
-  const { db, me, role, unit, can, units, allUnits } = useData(); const [p, setP] = usePeriod(); if (!db || !me || !unit) return null;
+  const { db, me, role, unit, can, scopeUnits, scopeLabel, allUnits } = useData(); const [p, setP] = usePeriod(); if (!db || !me || !unit) return null;
   const u = byId(db.org_units, unit)!; const todos = todosFor(db, me, unit, can); const r = personResult(db, me, p); const group = can('seeGroup'); const all = group && allUnits;
-  return <Page title={`Hello, ${(me.holder_name || '').split(' ')[0] || 'there'}`} desc={all ? 'All units: group operational and financial performance, and what needs you.' : `${u.name}: how we are doing, and what needs you.`} help={<><h3>What this page is for</h3><p><b>What needs you</b> lists the decisions and updates waiting for you. <b>My result</b> is your score for the period. Below are the operational picture (OKR score, key results on pace, this week's work, this month's deliverables — open a unit to see its departments) and the financial picture (revenue, margins, profit and cash against plan).</p><p>Pick the period at the top right. Every card links to the page where you act on it.</p></>}>
+  return <Page title={`Hello, ${(me.holder_name || '').split(' ')[0] || 'there'}`} desc={all ? `${scopeLabel}: group operational and financial performance, and what needs you.` : `${u.name}: how we are doing, and what needs you.`} help={<><h3>What this page is for</h3><p><b>What needs you</b> lists the decisions and updates waiting for you. <b>My result</b> is your score for the period. Below are the operational picture (OKR score, key results on pace, this week's work, this month's deliverables — open a unit to see its departments) and the financial picture (revenue, margins, profit and cash against plan).</p><p>Pick the period at the top right. Every card links to the page where you act on it.</p></>}>
     <div className="cmdbar"><UnitPicker allowAll /><span className="sp" /><PeriodPicker value={p} onChange={setP} types={['M', 'Q', 'H', 'Y']} /></div>
     <div className="g2">
       <div className="card"><h2>What needs you</h2>{todos.length ? todos.slice(0, 8).map((t, i) => <Link key={i} to={t[2]} className="lg" style={{ display: 'block', textDecoration: 'none', color: 'inherit' }}><b>{t[0]}</b><div className="note">{t[1]}</div></Link>) : <p className="note">Nothing waiting. Well done.</p>}</div>
       <div className="card"><h2>My result · {periodLabel(p)}</h2><div className="row"><Ring p={r.R} size={64} /><div><div><b>{pct(r.R)}</b> · {bandOf(r.R, db)}</div><div className="note">{byId(db.org_units, me.org_unit_id)?.name} {pct(r.org)} × {Math.round(r.s * 100)}% + my part {pct(r.personal)} × {Math.round((1 - r.s) * 100)}%</div><div className="mini">{r.basis}</div><Link to="/me">Details →</Link></div></div></div>
     </div>
     {all && <div style={{ marginTop: 12 }}><GroupBoard db={db} p={p} /></div>}
-    {all && <div style={{ marginTop: 12 }}><Financial db={db} units={units.map(x => x.id)} label="All units combined" /></div>}
+    {all && <div style={{ marginTop: 12 }}><Financial db={db} units={scopeUnits.map(x => x.id)} label={scopeLabel + ' combined'} /></div>}
     {!all && <div style={{ marginTop: 12 }}><Operational db={db} unit={unit} p={p} /></div>}
     {!all && role !== 'employee' && <div style={{ marginTop: 12 }}><Financial db={db} units={[unit]} label={u.name} /></div>}
   </Page>;

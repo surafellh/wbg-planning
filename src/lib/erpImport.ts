@@ -146,7 +146,9 @@ export function readErpExport(buf: ArrayBuffer, db: { org_units: R[]; positions:
   };
 
   // ----- OKRs -----
-  const okrs = O.filter(r => ['2026/27', '2026', null, ''].includes(r.fiscal_year));
+  // Units switched off in the organisation (e.g. LEA, set aside for now) are left out with their key results and activities.
+  const off = new Set(db.org_units.filter(o => o.kind === 'unit' && o.active === false).map(o => o.id));
+  const okrs = O.filter(r => ['2026/27', '2026', null, ''].includes(r.fiscal_year)).filter(r => !off.has(place(r.company_id, r.department_id)[0]));
   const okrIds = new Set(okrs.map(r => String(r.id)));
   const okrPlace = new Map<string, [string, string, string | null]>();
   const objectives = okrs.map(r => {
@@ -188,13 +190,13 @@ export function readErpExport(buf: ArrayBuffer, db: { org_units: R[]; positions:
   const activity_plan_lines = acts.map(r => {
     const pl = plans.get(String(r.plan_id__id))!; const kr = krOf.get(String(r.okr_line_id__id));
     let u: string, org: string, krOwner: string | null = null;
-    if (kr) { [, krOwner, u, org] = kr; } else { [u, org] = place(pl.company_id, pl.department_id); }
+    if (kr) { [, krOwner, u, org] = kr; } else { [u, org] = place(pl.company_id, pl.department_id); if (off.has(u)) return null; }
     const owner = (clean(r.responsible_person) ? person(r.responsible_person, u, org, false) : null) || krOwner;
     return { id: uid('live-act', r.id), unit_id: u, org_unit_id: org, fiscal_year: FY, code: `ERP-${r.id}`, name: clean(r.name), department: orgs.get(org)!.name,
       uom: clean(r.uom_id), target_logic: clean(r.calc_method) || 'average', monthly: Array.from({ length: 12 }, (_, i) => num(r[`m${i + 1}`]) || 0),
       annual_target: num(r.annual_target), key_result_id: kr ? kr[0] : null, source: 'erp', sort: toInt(r.id), erp_activity_id: toInt(r.id), owner_position_id: owner,
       responsible: clean(r.responsible_person), plan_name: clean(pl.name), actual_monthly: actual.get(String(r.id)) || Array(12).fill(null), space: 'live', synced_at: new Date().toISOString() };
-  });
+  }).filter((a): a is NonNullable<typeof a> => a != null);
 
   const order: Record<string, number> = { group: 0, unit: 1, department: 2, division: 3 };
   const people = new Set<string>([...objectives, ...key_results, ...activity_plan_lines].map(x => x.owner_position_id).filter(Boolean));

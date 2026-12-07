@@ -27,7 +27,7 @@ export const CAPS: Record<string, Role[]> = {
 
 type Ctx = {
   db: DB | null; loading: boolean; error: string | null; user: any; reload: (tables?: string[]) => Promise<void>;
-  allUnits: boolean; setAllUnits: (v: boolean) => void; me: Row | null; myPositions: Row[]; role: Role; can: (cap: string) => boolean; viewAs: string | null; setViewAs: (id: string | null) => void;
+  allUnits: boolean; setAllUnits: (v: boolean) => void; scopeKind: ScopeKind; setScopeKind: (k: ScopeKind) => void; scopeUnits: Row[]; scopeLabel: string; me: Row | null; myPositions: Row[]; role: Role; can: (cap: string) => boolean; viewAs: string | null; setViewAs: (id: string | null) => void;
   unit: string | null; setUnit: (id: string) => void; units: Row[]; toast: (m: string) => void; toastMsg: string | null;
   /** department/division heads and team members: what their line may see; null = unit-wide or Group roles */
   line: LineScope | null;
@@ -43,6 +43,7 @@ export function DataProvider({ user, children }: { user: any; children: ReactNod
   const [unitSel, setUnitSel] = useState<string | null>(() => { try { return localStorage.getItem('wbg.unit'); } catch { return null; } });
   const [toastMsg, setToast] = useState<string | null>(null);
   const [allSel, setAllSel] = useState<boolean>(() => { try { return localStorage.getItem('wbg.scope') !== 'unit'; } catch { return true; } });
+  const [scopeKind, setKind] = useState<ScopeKind>(() => { try { const k = localStorage.getItem('wbg.scopeKind'); return k === 'business' || k === 'function' ? k : 'all'; } catch { return 'all'; } });
 
   const reload = useCallback(async (tables?: string[]) => {
     try {
@@ -82,10 +83,14 @@ export function DataProvider({ user, children }: { user: any; children: ReactNod
   /** Group roles can look at all units at once on the pages that support it (Home, Overview, Reports). */
   const allUnits = can('seeGroup') && allSel;
   const setAllUnits = (v: boolean) => { setAllSel(v); try { localStorage.setItem('wbg.scope', v ? 'all' : 'unit'); } catch { /* ignore */ } };
+  /** Which units "all units" means: every unit, business units only, or group functions only. */
+  const setScopeKind = (k: ScopeKind) => { setKind(k); setAllUnits(true); try { localStorage.setItem('wbg.scopeKind', k); } catch { /* ignore */ } };
+  const scopeUnits = useMemo(() => units.filter(u => scopeKind === 'all' || (u.unit_type === 'business' ? 'business' : 'function') === scopeKind), [units, scopeKind]);
+  const scopeLabel = SCOPE_NAME[scopeKind];
   const toast = useCallback((m: string) => { setToast(m); window.setTimeout(() => setToast(null), 2600); }, []);
 
   const line = useMemo(() => db ? lineScope(db, me, role) : null, [db, me, role]);
-  return <C.Provider value={{ line, db, loading, error, user, reload, me, myPositions, role, can, viewAs, setViewAs, unit, setUnit, units, toast, toastMsg, allUnits, setAllUnits }}>{children}</C.Provider>;
+  return <C.Provider value={{ line, db, loading, error, user, reload, me, myPositions, role, can, viewAs, setViewAs, unit, setUnit, units, toast, toastMsg, allUnits, setAllUnits, scopeKind, setScopeKind, scopeUnits, scopeLabel }}>{children}</C.Provider>;
 }
 
 /** Write helper: run a Supabase call, toast errors, reload the touched tables. */
@@ -158,6 +163,8 @@ export function managerOf(db: DB, pos: Row): Row | undefined {
 }
 
 // convenience lookups
+export type ScopeKind = 'all' | 'business' | 'function';
+export const SCOPE_NAME: Record<ScopeKind, string> = { all: 'All units', business: 'Business units', function: 'Group functions' };
 export const byId = (rows: Row[], id: any) => rows.find(r => r.id === id);
 export function orgPath(db: DB, id: string | null | undefined): Row[] { const out: Row[] = []; let cur = byId(db.org_units, id); while (cur) { out.unshift(cur); cur = byId(db.org_units, cur.parent_id); } return out; }
 export function orgChildren(db: DB, id: string) { return db.org_units.filter(u => u.parent_id === id).sort((a, b) => a.sort - b.sort); }

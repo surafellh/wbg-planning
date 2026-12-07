@@ -318,10 +318,10 @@ function CosBreakdown({ db, us, months, name }: { db: DB; us: string[]; months: 
 }
 
 export default function Reports() {
-  const { db, unit, can, units, allUnits, setAllUnits, line, me } = useData(); const [sp, setSp] = useSearchParams(); const tab0 = sp.get('tab') || (line ? 'monthly' : 'summary'); const tab = line && !['monthly', 'weekly'].includes(tab0) ? 'monthly' : tab0; const [p, setP] = usePeriod();
+  const { db, unit, can, units, scopeUnits, scopeLabel, allUnits, setAllUnits, line, me } = useData(); const [sp, setSp] = useSearchParams(); const tab0 = sp.get('tab') || (line ? 'monthly' : 'summary'); const tab = line && !['monthly', 'weekly'].includes(tab0) ? 'monthly' : tab0; const [p, setP] = usePeriod();
   if (!db || !unit) return null;
   const scope = can('seeGroup') && allUnits ? 'group' : 'unit';
-  const us = scope === 'group' ? units.map(u => u.id) : [unit]; const name = scope === 'group' ? 'All units combined' : byId(db.org_units, unit)?.name || '';
+  const us = scope === 'group' ? scopeUnits.map(u => u.id) : [unit]; const name = scope === 'group' ? scopeLabel + ' combined' : byId(db.org_units, unit)?.name || '';
   const tabs: [string, string][] = line ? [['monthly', 'Monthly deliverables'], ['weekly', 'Weekly activities']] : [['summary', 'Summary'], ['okr', 'OKRs & goals'], ['org', 'Organisation & people'], ['monthly', 'Monthly deliverables'], ['weekly', 'Weekly activities'], ['fin', 'Financial'], ['pillars', 'Pillar contribution']];
   return <Page title="Reports" desc="Operational, OKR, organisational, work and financial performance — for one unit or all units combined." help={<>
     <p><b>Summary</b> — each unit's OKR score, key-result status, revenue and budget use, deliverables and average person result for the period.</p>
