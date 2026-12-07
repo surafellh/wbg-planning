@@ -151,29 +151,50 @@ export function readErpExport(buf: ArrayBuffer, db: { org_units: R[]; positions:
   const okrs = O.filter(r => ['2026/27', '2026', null, ''].includes(r.fiscal_year)).filter(r => !off.has(place(r.company_id, r.department_id)[0]));
   const okrIds = new Set(okrs.map(r => String(r.id)));
   const okrPlace = new Map<string, [string, string, string | null]>();
-  const objectives = okrs.map(r => {
+  // Each section of an ERP OKR is an objective (an OKR with no sections is one objective); its key results are the lines under it.
+  const byOkr = new Map<string, R[]>();
+  K.filter(r => okrIds.has(String(r.okr_id__id))).forEach(r => (byOkr.get(String(r.okr_id__id)) || byOkr.set(String(r.okr_id__id), []).get(String(r.okr_id__id))!).push(r));
+  const secs = new Map<string, { id: string; title: string; lines: R[] }[]>();
+  for (const r of okrs) {
+    const rows = (byOkr.get(String(r.id)) || []).sort((a, b) => (num(a.sequence) ?? 0) - (num(b.sequence) ?? 0) || toInt(a.id) - toInt(b.id));
+    const list: { id: string; title: string; lines: R[] }[] = [];
+    for (const l of rows) {
+      if (String(l.display_type) === 'line_section') { const t = clean(l.name); if (t) list.push({ id: uid('live-okr', r.id, list.length), title: t, lines: [] }); continue; }
+      if (!list.length) list.push({ id: uid('live-okr', r.id, 0), title: clean(r.name) || 'Objective', lines: [] });
+      list[list.length - 1].lines.push(l);
+    }
+    if (!list.length) list.push({ id: uid('live-okr', r.id, 0), title: clean(r.name) || 'Objective', lines: [] });
+    secs.set(String(r.id), list);
+  }
+  const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+  const objectives: R[] = [];
+  for (const r of okrs) {
     const [u, org] = place(r.company_id, r.department_id); const owner = person(r.employee_id, u, org); okrPlace.set(String(r.id), [u, org, owner]);
-    const kind = orgs.get(org)!.kind; const parent = r.parent_okr_id__id && okrIds.has(String(r.parent_okr_id__id)) ? String(r.parent_okr_id__id) : null;
-    return { id: uid('live-okr', r.id), unit_id: u, org_unit_id: org, fiscal_year: FY, level: ['unit', 'department', 'division'].includes(kind) ? kind : 'individual',
-      parent_objective_id: parent ? uid('live-okr', parent) : null, text: clean(r.name), weight_to_parent: num(r.parent_okr_weight) || null, owner_position_id: owner,
-      status: STATUS[String(r.state)] || 'Draft', erp_okr_id: toInt(r.id), sort: toInt(r.id), origin: 'erp', own_weight: num(r.weight), space: 'live' };
-  });
+    const kind = orgs.get(org)!.kind; const parent = r.parent_okr_id__id && okrIds.has(String(r.parent_okr_id__id)) ? secs.get(String(r.parent_okr_id__id))! : null;
+    for (const [i, sec] of secs.get(String(r.id))!.entries()) {
+      // under the parent OKR's objective with the same title, otherwise its first objective
+      const par = parent ? (parent.find(p => norm(p.title) === norm(sec.title)) || parent[0]) : null;
+      objectives.push({ id: sec.id, unit_id: u, org_unit_id: org, fiscal_year: FY, level: ['unit', 'department', 'division'].includes(kind) ? kind : 'individual',
+        parent_objective_id: par ? par.id : null, text: sec.title, weight_to_parent: par ? (sec.lines.reduce((a, l) => a + (num(l.weight) || 0), 0) || num(r.parent_okr_weight) || null) : null,
+        owner_position_id: owner, status: STATUS[String(r.state)] || 'Draft', erp_okr_id: toInt(r.id), sort: toInt(r.id) * 100 + i, origin: 'erp',
+        own_weight: num(r.weight), space: 'live' });
+    }
+  }
 
   const krOf = new Map<string, [string, string | null, string, string]>();
   const key_results: R[] = [];
-  const byOkr = new Map<string, R[]>();
-  K.filter(r => okrIds.has(String(r.okr_id__id))).forEach(r => (byOkr.get(String(r.okr_id__id)) || byOkr.set(String(r.okr_id__id), []).get(String(r.okr_id__id))!).push(r));
-  for (const [okr, rows] of byOkr) {
-    rows.sort((a, b) => (num(a.sequence) ?? 0) - (num(b.sequence) ?? 0) || toInt(a.id) - toInt(b.id));
-    let sec: string | null = null; let i = 0; const [u, org, owner] = okrPlace.get(okr)!;
-    for (const r of rows) {
-      if (String(r.display_type) === 'line_section') { sec = clean(r.name); continue; }
-      const title = clean(r.key_result); if (!title) continue;
-      i++; const id = uid('live-kr', r.id); const o = person(r.employee_id, u, org) || owner;
-      krOf.set(String(r.id), [id, o, u, org]);
-      key_results.push({ id, objective_id: uid('live-okr', okr), title, weight: num(r.weight), owner_position_id: o, measure: 'manual', kr_type: 'cumulative', aggregation: 'average',
-        direction: 'increase', target_mode: 'annual', state: 'active', erp_kr_text: [sec, clean(r.expected_outcome), clean(r.standard)].filter(Boolean).join(' — ') || null,
-        erp_line_id: toInt(r.id), erp_score: num(r.performance_score), erp_actual: num(r.actual_result), sort: i, space: 'live' });
+  for (const r of okrs) {
+    const [u, org, owner] = okrPlace.get(String(r.id))!;
+    for (const sec of secs.get(String(r.id))!) {
+      let i = 0;
+      for (const l of sec.lines) {
+        const title = clean(l.key_result); if (!title) continue;
+        i++; const id = uid('live-kr', l.id); const o = person(l.employee_id, u, org) || owner;
+        krOf.set(String(l.id), [id, o, u, org]);
+        key_results.push({ id, objective_id: sec.id, title, weight: num(l.weight), owner_position_id: o, measure: 'manual', kr_type: 'cumulative', aggregation: 'average',
+          direction: 'increase', target_mode: 'annual', state: 'active', erp_kr_text: [clean(l.expected_outcome), clean(l.standard)].filter(Boolean).join(' — ') || null,
+          erp_line_id: toInt(l.id), erp_score: num(l.performance_score), erp_actual: num(l.actual_result), sort: i, space: 'live' });
+      }
     }
   }
 
