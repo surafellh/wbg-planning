@@ -97,7 +97,8 @@ export function readErpExport(buf: ArrayBuffer, db: { org_units: R[]; positions:
   };
   const place = (company: any, dept: any): [string, string] => {
     const co = String(company || ''); const p = normPath(dept);
-    const unit = COMPANY_UNIT.find(([c]) => co.startsWith(c))?.[1] || TRADING.find(([pre]) => p.startsWith(pre))?.[1] || 'Group Strategy Office';
+    const unit = COMPANY_UNIT.find(([c]) => co.startsWith(c))?.[1] || (p === 'ceo office' ? 'Lead Executive Assistance (LEA)' : p === 'gm office' ? 'Trucksload Logistics Solutions PLC' : null)
+      || TRADING.find(([pre]) => p.startsWith(pre))?.[1] || 'Group Strategy Office';
     const u = unitByName.get(unit); if (!u) throw new Error(`Unit "${unit}" is missing in the organisation.`);
     const root = ROOTS.find(r => p === r || p.startsWith(r + ' / '));
     let rest = (root ? p.slice(root.length) : p).split(' / ').map(x => x.replace(/\s*\(\d+\)$/, '').trim()).filter(Boolean)
