@@ -70,7 +70,7 @@ const STATUS: Record<string, string> = { approved: 'Approved', under_execution: 
 
 export interface ErpImport { org_units: R[]; positions: R[]; emails: { id: string; email: string }[]; objectives: R[]; key_results: R[]; activity_plan_lines: R[]; summary: R; }
 
-export function readErpExport(buf: ArrayBuffer, db: { org_units: R[]; positions: R[]; known: R[] }): ErpImport {
+export function readErpExport(buf: ArrayBuffer, db: { org_units: R[]; positions: R[]; known: R[] }, space: 'demo' | 'live' = 'live'): ErpImport {
   const wb = XLSX.read(buf, { type: 'array' });
   const sheet = (n: string): R[] => { const ws = wb.Sheets[n]; if (!ws) throw new Error(`The file has no "${n}" sheet. Use the ERP OKR and Operating Plan export.`); return XLSX.utils.sheet_to_json(ws, { raw: false, defval: null }); };
   const O = sheet('OKRs'), K = sheet('Key Results'), P = sheet('AOP Plans'), A = sheet('Activities'), PA = sheet('Plan vs Actual');
@@ -159,11 +159,11 @@ export function readErpExport(buf: ArrayBuffer, db: { org_units: R[]; positions:
     const rows = (byOkr.get(String(r.id)) || []).sort((a, b) => (num(a.sequence) ?? 0) - (num(b.sequence) ?? 0) || toInt(a.id) - toInt(b.id));
     const list: { id: string; title: string; lines: R[] }[] = [];
     for (const l of rows) {
-      if (String(l.display_type) === 'line_section') { const t = clean(l.name); if (t) list.push({ id: uid('live-okr', r.id, list.length), title: t, lines: [] }); continue; }
-      if (!list.length) list.push({ id: uid('live-okr', r.id, 0), title: clean(r.name) || 'Objective', lines: [] });
+      if (String(l.display_type) === 'line_section') { const t = clean(l.name); if (t) list.push({ id: uid(space + '-okr', r.id, list.length), title: t, lines: [] }); continue; }
+      if (!list.length) list.push({ id: uid(space + '-okr', r.id, 0), title: clean(r.name) || 'Objective', lines: [] });
       list[list.length - 1].lines.push(l);
     }
-    if (!list.length) list.push({ id: uid('live-okr', r.id, 0), title: clean(r.name) || 'Objective', lines: [] });
+    if (!list.length) list.push({ id: uid(space + '-okr', r.id, 0), title: clean(r.name) || 'Objective', lines: [] });
     secs.set(String(r.id), list);
   }
   const norm = (t: string) => t.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
@@ -177,7 +177,7 @@ export function readErpExport(buf: ArrayBuffer, db: { org_units: R[]; positions:
       objectives.push({ id: sec.id, unit_id: u, org_unit_id: org, fiscal_year: FY, level: ['unit', 'department', 'division'].includes(kind) ? kind : 'individual',
         parent_objective_id: par ? par.id : null, text: sec.title, weight_to_parent: par ? (sec.lines.reduce((a, l) => a + (num(l.weight) || 0), 0) || num(r.parent_okr_weight) || null) : null,
         owner_position_id: owner, status: STATUS[String(r.state)] || 'Draft', erp_okr_id: toInt(r.id), sort: toInt(r.id) * 100 + i, origin: 'erp',
-        own_weight: num(r.weight), space: 'live' });
+        own_weight: num(r.weight), space });
     }
   }
 
@@ -189,11 +189,11 @@ export function readErpExport(buf: ArrayBuffer, db: { org_units: R[]; positions:
       let i = 0;
       for (const l of sec.lines) {
         const title = clean(l.key_result); if (!title) continue;
-        i++; const id = uid('live-kr', l.id); const o = person(l.employee_id, u, org) || owner;
+        i++; const id = uid(space + '-kr', l.id); const o = person(l.employee_id, u, org) || owner;
         krOf.set(String(l.id), [id, o, u, org]);
         key_results.push({ id, objective_id: sec.id, title, weight: num(l.weight), owner_position_id: o, measure: 'manual', kr_type: 'cumulative', aggregation: 'average',
           direction: 'increase', target_mode: 'annual', state: 'active', erp_kr_text: [clean(l.expected_outcome), clean(l.standard)].filter(Boolean).join(' — ') || null,
-          erp_line_id: toInt(l.id), erp_score: num(l.performance_score), erp_actual: num(l.actual_result), sort: i, space: 'live' });
+          erp_line_id: toInt(l.id), erp_score: num(l.performance_score), erp_actual: num(l.actual_result), sort: i, space });
       }
     }
   }
@@ -213,10 +213,10 @@ export function readErpExport(buf: ArrayBuffer, db: { org_units: R[]; positions:
     let u: string, org: string, krOwner: string | null = null;
     if (kr) { [, krOwner, u, org] = kr; } else { [u, org] = place(pl.company_id, pl.department_id); if (off.has(u)) return null; }
     const owner = (clean(r.responsible_person) ? person(r.responsible_person, u, org, false) : null) || krOwner;
-    return { id: uid('live-act', r.id), unit_id: u, org_unit_id: org, fiscal_year: FY, code: `ERP-${r.id}`, name: clean(r.name), department: orgs.get(org)!.name,
+    return { id: uid(space + '-act', r.id), unit_id: u, org_unit_id: org, fiscal_year: FY, code: `ERP-${r.id}`, name: clean(r.name), department: orgs.get(org)!.name,
       uom: clean(r.uom_id), target_logic: clean(r.calc_method) || 'average', monthly: Array.from({ length: 12 }, (_, i) => num(r[`m${i + 1}`]) || 0),
       annual_target: num(r.annual_target), key_result_id: kr ? kr[0] : null, source: 'erp', sort: toInt(r.id), erp_activity_id: toInt(r.id), owner_position_id: owner,
-      responsible: clean(r.responsible_person), plan_name: clean(pl.name), actual_monthly: actual.get(String(r.id)) || Array(12).fill(null), space: 'live', synced_at: new Date().toISOString() };
+      responsible: clean(r.responsible_person), plan_name: clean(pl.name), actual_monthly: actual.get(String(r.id)) || Array(12).fill(null), space, synced_at: new Date().toISOString() };
   }).filter((a): a is NonNullable<typeof a> => a != null);
 
   const order: Record<string, number> = { group: 0, unit: 1, department: 2, division: 3 };
