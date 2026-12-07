@@ -94,7 +94,7 @@ def place(company, dept):
     company = company or ''; p = norm_path(dept)
     unit = next((u for c, u in COMPANY_UNIT.items() if company.startswith(c)), None)
     if not unit:
-        unit = next((u for pre, u in TRADING if p.startswith(pre)), 'Group Strategy Office')
+        unit = {'ceo office': 'Lead Executive Assistance (LEA)', 'gm office': 'Trucksload Logistics Solutions PLC'}.get(p) or next((u for pre, u in TRADING if p.startswith(pre)), 'Group Strategy Office')
     uid_ = unit_by_name[unit]
     root = next((r for r in ROOTS if p == r or p.startswith(r + ' / ')), None)
     rest = [re.sub(r'\s*\(\d+\)$', '', x).strip() for x in (p[len(root):] if root else p).split(' / ') if x.strip()]
