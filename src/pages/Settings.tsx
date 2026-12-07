@@ -2,7 +2,7 @@ import { readErpExport, type ErpImport } from '../lib/erpImport';
 import { resultRule } from '../lib/calc';
 import { useState } from 'react';
 import { useData, useSave, byId, ROLE_NAME, CAPS, type Row } from '../lib/data';
-import { sb } from '../lib/supabase';
+import { sb, SPACE } from '../lib/supabase';
 import { Page, NumIn, Pill, Modal } from '../lib/ui';
 import { ClaimsPanel } from './Claim';
 
@@ -112,7 +112,7 @@ function ErpRefresh() {
     setBusy(true); setLog([]); setPre(null);
     try {
       const { data: known } = await sb.from('known_people').select('email,full_name');
-      setPre(readErpExport(await file.arrayBuffer(), { org_units: db!.org_units, positions: db!.positions, known: known || [] }));
+      setPre(readErpExport(await file.arrayBuffer(), { org_units: db!.org_units, positions: db!.positions, known: known || [] }, SPACE));
     } catch (e: any) { setLog(['Could not read the file — ' + e.message]); }
     setBusy(false);
   }
@@ -120,7 +120,7 @@ function ErpRefresh() {
     if (!pre) return; setBusy(true); setLog([]); const add = (m: string) => setLog(l => [...l, m]);
     try {
       const put = async (t: string, rows: Row[]) => { let n = 0; for (let i = 0; i < rows.length; i += 250) {
-        const { data, error } = await sb.rpc('import_rows', { tbl: t, rows: rows.slice(i, i + 250) }).setHeader('x-space', 'live');
+        const { data, error } = await sb.rpc('import_rows', { tbl: t, rows: rows.slice(i, i + 250) });
         if (error) throw new Error(`${t}: ${error.message}`); n += data as number; } add(`${t}: ${n} rows`); };
       await put('org_units', pre.org_units); await put('positions', pre.positions);
       for (const e of pre.emails) await sb.from('positions').update({ email: e.email }).eq('id', e.id).is('email', null);
@@ -128,13 +128,13 @@ function ErpRefresh() {
       const ids = new Set<string>(); const out: Row[] = []; let left = pre.objectives;
       while (left.length) { const ready = left.filter(r => !r.parent_objective_id || ids.has(r.parent_objective_id) || !left.some(x => x.id === r.parent_objective_id)); if (!ready.length) { out.push(...left); break; } ready.forEach(r => { ids.add(r.id); out.push(r); }); left = left.filter(r => !ids.has(r.id)); }
       await put('objectives', out); await put('key_results', pre.key_results); await put('activity_plan_lines', pre.activity_plan_lines);
-      add('Done. Live now has this export.'); setPre(null); await reload();
+      add(`Done. ${SPACE === 'live' ? 'Live' : 'Demo'} now has this export.`); setPre(null); await reload();
     } catch (e: any) { add('Stopped — ' + e.message); }
     setBusy(false);
   }
   const s = pre?.summary;
   return <div className="card stack"><h2>Refresh from the ERP export</h2>
-    <p className="note">Choose the ERP "OKR and Operating Plan" Excel export. OKRs, key results and activities (with their monthly plan and recorded progress) go into <b>Live</b>; Demo is not touched. Loading a newer export updates the same rows.</p>
+    <p className="note">Choose the ERP "OKR and Operating Plan" Excel export. OKRs, key results and activities (with their monthly plan and recorded progress) go into <b>{SPACE === 'live' ? 'Live' : 'Demo'}</b>, the view you are in now; the other view is not touched. Loading a newer export updates the same rows.</p>
     <input type="file" accept=".xlsx" disabled={busy} onChange={e => e.target.files?.[0] && read(e.target.files[0])} />
     {busy && <p>Working… keep this page open.</p>}
     {s && <><div className="g4">
@@ -143,7 +143,7 @@ function ErpRefresh() {
       <div className="tile"><div className="tv">{s.activities}</div><div className="tl">Activities</div><div className="t2">{s.activities_with_actual} with progress · {s.activities_with_owner} with an owner</div></div>
       <div className="tile"><div className="tv">{s.people}</div><div className="tl">People with OKRs or activities</div><div className="t2">{s.people_with_email} have an email · {s.new_people} new · {s.new_departments} new departments</div></div></div>
       <p className="note">People without an email cannot see their OKRs yet: add their company email in People &amp; access.</p>
-      <button className="btn pri" disabled={busy} onClick={load}>Load into Live</button></>}
+      <button className="btn pri" disabled={busy} onClick={load}>Load into {SPACE === 'live' ? 'Live' : 'Demo'}</button></>}
     {log.length > 0 && <div className="tw"><table className="t"><tbody>{log.map((l, i) => <tr key={i}><td>{l}</td></tr>)}</tbody></table></div>}
   </div>;
 }
