@@ -148,7 +148,9 @@ export function readErpExport(buf: ArrayBuffer, db: { org_units: R[]; positions:
   // ----- OKRs -----
   // Units switched off in the organisation (e.g. LEA, set aside for now) are left out with their key results and activities.
   const off = new Set(db.org_units.filter(o => o.kind === 'unit' && o.active === false).map(o => o.id));
-  const okrs = O.filter(r => ['2026/27', '2026', null, ''].includes(r.fiscal_year)).filter(r => !off.has(place(r.company_id, r.department_id)[0]));
+  // People marked "OKR excluded" in the app (e.g. staff who left) are left out with their OKRs.
+  const okrs = O.filter(r => ['2026/27', '2026', null, ''].includes(r.fiscal_year)).filter(r => { const [u] = place(r.company_id, r.department_id);
+    return !off.has(u) && !(clean(r.employee_id) && findPos(clean(r.employee_id)!, u)?.okr_excluded); });
   const okrIds = new Set(okrs.map(r => String(r.id)));
   const okrPlace = new Map<string, [string, string, string | null]>();
   // Each section of an ERP OKR is an objective (an OKR with no sections is one objective); its key results are the lines under it.

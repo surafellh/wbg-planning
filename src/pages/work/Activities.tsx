@@ -19,7 +19,9 @@ export function ActivityProgress() {
   if (!db) return null;
   if (!me) return <Page title="Activity progress"><Empty>Your sign-in is not linked to a position yet.</Empty></Page>;
   const ids = new Set(people.map(p => p.id));
-  const acts = db.activity_plan_lines.filter(a => a.erp_activity_id != null && ids.has(a.owner_position_id) && (!q || String(a.name).toLowerCase().includes(q.toLowerCase())));
+  // left out: activities of people excluded from OKR measurement, and of key results whose objective is archived
+  const hidden = (a: Row) => { const o = byId(db.objectives, byId(db.key_results, a.key_result_id)?.objective_id); return !!byId(db.positions, a.owner_position_id)?.okr_excluded || o?.status === 'Archived'; };
+  const acts = db.activity_plan_lines.filter(a => a.erp_activity_id != null && ids.has(a.owner_position_id) && !hidden(a) && (!q || String(a.name).toLowerCase().includes(q.toLowerCase())));
   // group: objective → key result → activities
   const groups = new Map<string, { k: Row | undefined; o: Row | undefined; rows: Row[] }>();
   acts.forEach(a => { const k = byId(db.key_results, a.key_result_id); const o = k && byId(db.objectives, k.objective_id); const g = k?.id || 'none';
