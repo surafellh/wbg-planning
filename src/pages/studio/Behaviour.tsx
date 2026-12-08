@@ -1,6 +1,6 @@
 /* Studio → Behavioural evaluation: rounds, raters, results and the forms (Group Strategy and the system admin). */
 import { useMemo, useState } from 'react';
-import { useData, useSave, byId, managerOf, notifyPositions, ROLE_NAME, type DB, type Row } from '../../lib/data';
+import { useData, useSave, byId, notifyPositions, ROLE_NAME, type DB, type Row } from '../../lib/data';
 import { sb } from '../../lib/supabase';
 import { FY, fmt, personResult } from '../../lib/calc';
 import { Page, Cmd, Seg, Pill, Empty, NumIn } from '../../lib/ui';
@@ -19,7 +19,7 @@ export function BehaviourStudio() {
   const { db } = useData(); const B = useBehaviour(); const [tab, setTab] = useState<'rounds' | 'raters' | 'results' | 'forms'>('rounds');
   const [rid, setRid] = useState<string>('');
   if (!db) return null;
-  const help = <>{EVAL_HELP}<h3>Steps for Group Strategy</h3><ol><li><b>Rounds:</b> create the round for the half year.</li><li><b>Raters:</b> pick a unit and press “Suggest raters”, then check and adjust. Set the CEO’s form to “CEO”.</li><li><b>Rounds:</b> open the round — raters are notified and find it under Work → Evaluations.</li><li><b>Results:</b> follow who has not submitted, then close the round. Closing calculates the results and shows them to the people rated, their managers and top management.</li></ol>
+  const help = <>{EVAL_HELP}<h3>Steps for Group Strategy</h3><ol><li><b>Rounds:</b> create the round for the half year.</li><li><b>Raters:</b> assigned automatically for every unit when the round is created (and topped up when it is opened). Check and adjust if needed; set the CEO’s form to “CEO”.</li><li><b>Rounds:</b> open the round — raters are notified and find it under Work → Evaluations.</li><li><b>Results:</b> follow who has not submitted, then close the round. Closing calculates the results and shows them to the people rated, their managers and top management.</li></ol>
     <h3>How the score is calculated</h3><p>For each rater group (supervisor, peers, subordinates, self) each statement’s scores are averaged; a category scores average ÷ 5 × its points. The groups are combined by their shares (for example 50/25/15/10). If a group has no submitted rating — say, no subordinates — its share is spread over the other groups in proportion. The total is out of 30, added to the OKR result out of 70.</p></>;
   if (!B.ready) return <Page title="Behavioural evaluation"><p className="note">Loading…</p></Page>;
   if (B.missing) return <Page title="Behavioural evaluation" help={help}><div className="banner warn">The database part of this feature is not installed yet (migration <code>039_behavioural_evaluation.sql</code>). You can review the forms below; rounds and ratings start once it is applied.</div><FormsTab forms={formsOf(db)} /></Page>;
@@ -47,6 +47,20 @@ async function calculate(db: DB, round: Row, raters: Row[]) {
   return { error, n: rows.length };
 }
 
+/** Assign raters automatically for everyone rated (all active units, or one unit). Existing assignments are kept; only missing ones are added.
+    Pending assignments whose rater is now vacant are removed (they could never be answered). */
+async function autoAssign(db: DB, round: Row, raters: Row[], unit?: string | null, opts = { peers: 3, subs: 5 }) {
+  const people = rated(db, unit).filter(p => byId(db.org_units, p.unit_id)?.active !== false);
+  const mine = raters.filter(r => r.round_id === round.id);
+  const dead = mine.filter(r => r.status === 'Pending' && !Object.keys(r.scores || {}).length && (() => { const x = byId(db.positions, r.rater_position_id); return !x || !x.holder_name || x.status === 'Vacant'; })());
+  for (const r of dead) { const { error } = await sb.from('behavior_raters').delete().eq('id', r.id).eq('status', 'Pending'); if (error) return { error, added: 0, removed: 0, people: people.length }; }
+  const have = new Set(mine.map(r => r.position_id + '|' + r.rater_position_id));
+  const fresh = suggestRaters(db, people, formsOf(db), opts).filter(x => !have.has(x.position_id + '|' + x.rater_position_id)).map(x => ({ ...x, round_id: round.id }));
+  for (let i = 0; i < fresh.length; i += 500) { const { error } = await sb.from('behavior_raters').upsert(fresh.slice(i, i + 500), { onConflict: 'round_id,position_id,rater_position_id', ignoreDuplicates: true }); if (error) return { error, added: i, removed: dead.length, people: people.length }; }
+  return { error: null, added: fresh.length, removed: dead.length, people: people.length };
+}
+const assignedMsg = (a: { added: number; removed: number; people: number }) => `Raters assigned automatically for ${a.people} people: ${a.added} added${a.removed ? `, ${a.removed} vacant raters removed` : ''}`;
+
 function RoundsTab({ B, rounds, onPick }: { B: B; rounds: Row[]; onPick: (id: string) => void }) {
   const { db, toast } = useData(); const [half, setHalf] = useState<number>(1); const [busy, setBusy] = useState(false); if (!db) return null;
   const run = async (fn: () => Promise<string | null>) => { setBusy(true); const e = await fn(); setBusy(false); if (e) toast('Not saved: ' + e); await B.reload(); };
@@ -54,21 +68,23 @@ function RoundsTab({ B, rounds, onPick }: { B: B; rounds: Row[]; onPick: (id: st
   async function setStatus(r: Row, status: string) {
     await run(async () => {
       if (status === 'Closed') { if (!confirm(`Close ${roundLabel(r)}? Results are calculated and become visible to the people rated, their managers and top management. Ratings not yet submitted are left out.`)) return null; const c = await calculate(db!, r, B.raters); if (c.error) return c.error.message; }
-      if (status === 'Open' && r.status === 'Draft' && !B.raters.some(x => x.round_id === r.id) && !confirm('No raters are assigned yet. Open anyway?')) return null;
+      let raters = B.raters;
+      if (status === 'Open' && r.status === 'Draft') { const a = await autoAssign(db!, r, B.raters); if (a.error) return a.error.message; if (a.added || a.removed) { const { data } = await sb.from('behavior_raters').select('*').eq('round_id', r.id); raters = data || raters; } }
       const { error } = await sb.from('behavior_rounds').update({ status, ...(status === 'Open' ? { opened_at: new Date().toISOString() } : {}), ...(status === 'Closed' ? { closed_at: new Date().toISOString() } : {}) }).eq('id', r.id);
       if (error) return error.message;
-      if (status === 'Open') { const ids = Array.from(new Set(B.raters.filter(x => x.round_id === r.id && x.status === 'Pending').map(x => x.rater_position_id))); await notifyPositions(db!, ids, 'behaviour', `Behavioural evaluation ${roundLabel(r)} is open — please give your ratings`, '/evaluations'); toast(`Round open · ${ids.length} raters notified`); }
+      if (status === 'Open') { const ids = Array.from(new Set(raters.filter(x => x.round_id === r.id && x.status === 'Pending').map(x => x.rater_position_id))); await notifyPositions(db!, ids, 'behaviour', `Behavioural evaluation ${roundLabel(r)} is open — please give your ratings`, '/evaluations'); toast(`Round open · ${ids.length} raters notified`); }
       else toast(status === 'Closed' ? 'Round closed and results calculated' : 'Saved');
       return null;
     });
   }
   return <>
-    <Cmd right={<><Seg value={half} options={[[1, 'H1 (Q1–Q2)'], [2, 'H2 (Q3–Q4)']]} onChange={setHalf} /><button className="btn pri" disabled={busy || exists} title={exists ? 'This round already exists' : ''} onClick={() => run(async () => { const { error } = await sb.from('behavior_rounds').insert({ fiscal_year: FY, half, title: `${FY} H${half} behavioural evaluation` }); return error?.message || null; })}>Create round {FY} H{half}</button></>} />
+    <Cmd right={<><Seg value={half} options={[[1, 'H1 (Q1–Q2)'], [2, 'H2 (Q3–Q4)']]} onChange={setHalf} /><button className="btn pri" disabled={busy || exists} title={exists ? 'This round already exists' : ''} onClick={() => run(async () => { const { data, error } = await sb.from('behavior_rounds').insert({ fiscal_year: FY, half, title: `${FY} H${half} behavioural evaluation` }).select().single(); if (error) return error.message; const a = await autoAssign(db!, data, []); if (a.error) return a.error.message; toast('Round created. ' + assignedMsg(a)); return null; })}>Create round {FY} H{half}</button></>} />
     {!rounds.length ? <Empty>No rounds yet. Create the round for the half year above.</Empty> : <div className="tw"><table className="t"><thead><tr><th>Round</th><th>Status</th><th className="n">People</th><th className="n">Ratings submitted</th><th /></tr></thead><tbody>
       {rounds.map(r => { const rs = B.raters.filter(x => x.round_id === r.id); const sub = rs.filter(x => x.status === 'Submitted').length; const people = new Set(rs.map(x => x.position_id)).size;
         return <tr key={r.id}><td><b>{roundLabel(r)}</b>{r.closed_at && <div className="mini">closed {new Date(r.closed_at).toLocaleDateString()}</div>}</td><td><Pill tone={STATUS_TONE[r.status]}>{r.status}</Pill></td><td className="n">{people}</td><td className="n">{sub}/{rs.length}</td>
           <td><div className="row" style={{ justifyContent: 'flex-end' }}>
             <button className="btn sm" onClick={() => onPick(r.id)}>Raters</button>
+            {r.status !== 'Closed' && <button className="btn sm" disabled={busy} title="Add the supervisor, peers, subordinates and self for everyone in all units (keeps what is already set)" onClick={() => run(async () => { const a = await autoAssign(db!, r, B.raters); if (a.error) return a.error.message; toast(assignedMsg(a)); return null; })}>Assign raters</button>}
             {r.status !== 'Open' && <button className="btn sm pri" disabled={busy} onClick={() => setStatus(r, 'Open')}>{r.status === 'Closed' ? 'Reopen' : 'Open'}</button>}
             {r.status === 'Open' && <button className="btn sm pri" disabled={busy} onClick={() => setStatus(r, 'Closed')}>Close & calculate</button>}
             {r.status === 'Draft' && sub === 0 && <button className="btn sm danger" disabled={busy} onClick={() => { if (confirm(`Delete ${roundLabel(r)} and its ${rs.length} rater assignments? No rating has been submitted.`)) run(async () => (await sb.from('behavior_rounds').delete().eq('id', r.id)).error?.message || null); }}>Delete</button>}
@@ -82,20 +98,16 @@ function RatersTab({ B, round }: { B: B; round: Row }) {
   const forms = formsOf(db); const people = useMemo(() => db ? rated(db, unit).sort((a, b) => String(a.holder_name).localeCompare(String(b.holder_name))) : [], [db, unit]);
   if (!db || !unit) return null;
   const locked = round.status === 'Closed'; const rs = B.raters.filter(r => r.round_id === round.id);
-  async function suggest() {
-    setBusy(true);
-    const rows = suggestRaters(db!, people, forms, { peers: peers ?? 3, subs: subs ?? 5 }, managerOf).map(x => ({ ...x, round_id: round.id }));
-    const fresh = rows.filter(x => !rs.some(r => r.position_id === x.position_id && r.rater_position_id === x.rater_position_id));
-    const { error } = fresh.length ? await sb.from('behavior_raters').upsert(fresh, { onConflict: 'round_id,position_id,rater_position_id', ignoreDuplicates: true }) : { error: null };
-    setBusy(false); if (error) { toast('Not saved: ' + error.message); return; }
-    toast(fresh.length ? `${fresh.length} rater assignments added (existing ones kept)` : 'Nothing to add — everyone already has suggested raters'); await B.reload();
+  async function suggest(all: boolean) {
+    setBusy(true); const a = await autoAssign(db!, round, B.raters, all ? null : unit, { peers: peers ?? 3, subs: subs ?? 5 }); setBusy(false);
+    if (a.error) { toast('Not saved: ' + a.error.message); return; } toast(assignedMsg(a)); await B.reload();
   }
   const list = people.filter(p => !q || (p.holder_name + ' ' + p.title).toLowerCase().includes(q.toLowerCase()));
   const missing = people.filter(p => !rs.some(r => r.position_id === p.id)).length;
   return <>
-    <Cmd right={<><input placeholder="Find a person" value={q} onChange={e => setQ(e.target.value)} style={{ width: 170 }} /><label className="f inline">Peers each<NumIn w={50} value={peers} onChange={setPeers} /></label><label className="f inline">Subordinates each<NumIn w={50} value={subs} onChange={setSubs} /></label><button className="btn pri" disabled={busy || locked} onClick={suggest}>Suggest raters for this unit</button></>} />
+    <Cmd right={<><input placeholder="Find a person" value={q} onChange={e => setQ(e.target.value)} style={{ width: 170 }} /><label className="f inline">Peers each<NumIn w={50} value={peers} onChange={setPeers} /></label><label className="f inline">Subordinates each<NumIn w={50} value={subs} onChange={setSubs} /></label><button className="btn" disabled={busy || locked} onClick={() => suggest(false)}>Assign for this unit</button><button className="btn pri" disabled={busy || locked} onClick={() => suggest(true)}>Assign for all units</button></>} />
     {locked && <div className="banner">This round is closed. Reopen it (Rounds tab) to change raters.</div>}
-    <p className="note">{people.length} people in this unit · {missing} without raters yet. Suggestions come from the org chart: supervisor = the head above, peers = people under the same supervisor at the same level, subordinates = people who report to the person. Suggesting again only adds what is missing.</p>
+    <p className="note">{people.length} people in this unit · {missing} without raters yet. Raters are assigned automatically from the org chart when a round is created and when it is opened: supervisor = the nearest filled head above (a vacant head is skipped), peers = people under the same supervisor at the same level, subordinates = people who report to the person. Assigning again only adds what is missing and never removes a rating that has been started. You can still add or remove raters by hand.</p>
     {!list.length ? <Empty>No people here.</Empty> : <div className="tw"><table className="t"><thead><tr><th>Person</th><th>Form</th>{RELATIONS.map(r => <th key={r}>{REL_NAME[r]}</th>)}</tr></thead><tbody>
       {list.map(p => { const fk = formKeyOf(p); const f = forms[fk]; const mine = rs.filter(r => r.position_id === p.id);
         return <tr key={p.id}><td><b>{p.holder_name}</b><div className="mini">{p.title} · {ROLE_NAME[p.role as keyof typeof ROLE_NAME]}</div></td>
