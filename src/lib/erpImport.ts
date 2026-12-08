@@ -70,6 +70,15 @@ const STATUS: Record<string, string> = { approved: 'Approved', under_execution: 
 
 export interface ErpImport { org_units: R[]; positions: R[]; emails: { id: string; email: string }[]; objectives: R[]; key_results: R[]; activity_plan_lines: R[]; summary: R; }
 
+/** The ERP's calculation method, corrected when the year target is plainly the total of the months
+ *  (e.g. 12 monthly reports = 12 a year) but the method says average: that plan is added up, not averaged. */
+function methodOf(r: any): string {
+  const m = String(r.calc_method || '').trim() || 'average';
+  const v = Array.from({ length: 12 }, (_, i) => Number(r[`m${i + 1}`]) || 0).filter(x => x > 0);
+  const t = Number(r.annual_target);
+  if (m === 'average' && v.length > 1 && isFinite(t) && Math.abs(t - v.reduce((a, b) => a + b, 0)) < 0.01 && Math.abs(t - v.reduce((a, b) => a + b, 0) / v.length) > 0.01) return 'sum';
+  return m;
+}
 export function readErpExport(buf: ArrayBuffer, db: { org_units: R[]; positions: R[]; known: R[] }, space: 'demo' | 'live' = 'live'): ErpImport {
   const wb = XLSX.read(buf, { type: 'array' });
   const sheet = (n: string): R[] => { const ws = wb.Sheets[n]; if (!ws) throw new Error(`The file has no "${n}" sheet. Use the ERP OKR and Operating Plan export.`); return XLSX.utils.sheet_to_json(ws, { raw: false, defval: null }); };
@@ -149,7 +158,10 @@ export function readErpExport(buf: ArrayBuffer, db: { org_units: R[]; positions:
   // Units switched off in the organisation (e.g. LEA, set aside for now) are left out with their key results and activities.
   const off = new Set(db.org_units.filter(o => o.kind === 'unit' && o.active === false).map(o => o.id));
   // People marked "OKR excluded" in the app (e.g. staff who left) are left out with their OKRs.
-  const okrs = O.filter(r => ['2026/27', '2026', null, ''].includes(r.fiscal_year)).filter(r => { const [u] = place(r.company_id, r.department_id);
+  // this fiscal year only (July 2026 – June 2027): labelled 2026/27, or unlabelled but created from June 2026 on.
+  // The calendar-2026 plans (January–December 2026) are the previous plan and stay out.
+  const FY_START = '2026-06-01';
+  const okrs = O.filter(r => r.fiscal_year === '2026/27' || (!r.fiscal_year && String(r.create_date || '') >= FY_START)).filter(r => { const [u] = place(r.company_id, r.department_id);
     return !off.has(u) && !(clean(r.employee_id) && findPos(clean(r.employee_id)!, u)?.okr_excluded); });
   const okrIds = new Set(okrs.map(r => String(r.id)));
   const okrPlace = new Map<string, [string, string, string | null]>();
@@ -201,7 +213,7 @@ export function readErpExport(buf: ArrayBuffer, db: { org_units: R[]; positions:
   }
 
   // ----- activities + progress -----
-  const plans = new Map(P.filter(p => p.fiscal_year === '2026/27').map(p => [String(p.id), p]));
+  const plans = new Map(P.filter(p => p.fiscal_year === '2026/27' && String(p.start_date || '9999') >= FY_START).map(p => [String(p.id), p]));
   const acts = A.filter(a => plans.has(String(a.plan_id__id)));
   const actSet = new Set(acts.map(a => String(a.id)));
   const actual = new Map<string, (number | null)[]>();
@@ -216,7 +228,7 @@ export function readErpExport(buf: ArrayBuffer, db: { org_units: R[]; positions:
     if (kr) { [, krOwner, u, org] = kr; } else { [u, org] = place(pl.company_id, pl.department_id); if (off.has(u)) return null; }
     const owner = (clean(r.responsible_person) ? person(r.responsible_person, u, org, false) : null) || krOwner;
     return { id: uid(space + '-act', r.id), unit_id: u, org_unit_id: org, fiscal_year: FY, code: `ERP-${r.id}`, name: clean(r.name), department: orgs.get(org)!.name,
-      uom: clean(r.uom_id), target_logic: clean(r.calc_method) || 'average', monthly: Array.from({ length: 12 }, (_, i) => num(r[`m${i + 1}`]) || 0),
+      uom: clean(r.uom_id), target_logic: methodOf(r), monthly: Array.from({ length: 12 }, (_, i) => num(r[`m${i + 1}`]) || 0),
       annual_target: num(r.annual_target), key_result_id: kr ? kr[0] : null, source: 'erp', sort: toInt(r.id), erp_activity_id: toInt(r.id), owner_position_id: owner,
       responsible: clean(r.responsible_person), plan_name: clean(pl.name), actual_monthly: actual.get(String(r.id)) || Array(12).fill(null), space, synced_at: new Date().toISOString() };
   }).filter((a): a is NonNullable<typeof a> => a != null);

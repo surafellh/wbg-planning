@@ -1,10 +1,21 @@
 import { Fragment, useMemo, useState } from 'react';
 import { useData, useSave, byId, type Row } from '../../lib/data';
 import { sb, SPACE } from '../../lib/supabase';
-import { MONTHS, fmt, isPlanActivity } from '../../lib/calc';
+import { MONTHS, fmt, isPlanActivity, curMonth } from '../../lib/calc';
 import { Page, Cmd, Modal, NumIn, Empty, Pill } from '../../lib/ui';
 
 const METHODS: [string, string][] = [['sum', 'Sum — total achieved ÷ total planned'], ['average', 'Average — average achieved ÷ average planned'], ['last', 'Last — latest achieved ÷ latest planned'], ['last_regressive', 'Last, lower is better — latest planned ÷ latest achieved']];
+/** What is wrong with an activity's plan, in plain words (empty when it is fine). */
+export function planIssues(a: Row): string[] {
+  const P = Array.from({ length: 12 }, (_, i) => Number((a.monthly || [])[i]) || 0); const A = Array.from({ length: 12 }, (_, i) => (a.actual_monthly || [])[i]);
+  const v = P.filter(x => x > 0); const out: string[] = [];
+  if (!v.length) out.push('No monthly plan: nothing is ever due, so it is never measured');
+  if (!a.key_result_id) out.push('Not linked to a key result');
+  const amax = Math.max(0, ...A.map(x => Number(x) || 0));
+  if (v.length && amax > Math.max(...v) * 1.5) out.push('Achieved is far above the plan: the plan may be a weight or a different unit, not a target');
+  if (A.some((x, i) => i + 1 > curMonth() && x != null && Number(x) !== 0)) out.push('Achievement recorded for a month that has not started');
+  return out;
+}
 const yearOf = (logic: string, ms: number[]) => { const v = ms.filter(x => x); if (!v.length) return null; if (logic === 'sum') return v.reduce((a, b) => a + b, 0); if (logic.startsWith('last')) return v[v.length - 1]; return v.reduce((a, b) => a + b, 0) / v.length; };
 
 /** Studio → Activity plan: the operating-plan activities of a unit, by key result, with their monthly plan. Planners add and edit them here;
@@ -12,13 +23,15 @@ const yearOf = (logic: string, ms: number[]) => { const v = ms.filter(x => x); i
 export function ActivityPlan() {
   const { db, unit, can } = useData();
   const [edit, setEdit] = useState<Row | null>(null);
-  const [q, setQ] = useState(''); const [org, setOrg] = useState('');
+  const [q, setQ] = useState(''); const [org, setOrg] = useState(''); const [bad, setBad] = useState(false);
   const orgs = useMemo(() => !db || !unit ? [] : db.org_units.filter(o => o.id === unit || o.unit_id === unit).sort((a, b) => (a.kind === 'unit' ? -1 : 0) - (b.kind === 'unit' ? -1 : 0) || String(a.name).localeCompare(b.name)), [db, unit]);
   if (!db) return null;
   if (!unit) return <Page title="Activity plan"><Empty>Pick a unit.</Empty></Page>;
   const mayEdit = can('editPlan');
   const left = (a: Row) => { const p = byId(db.positions, a.owner_position_id); return !p || p.okr_excluded; };
-  const acts = db.activity_plan_lines.filter(a => a.unit_id === unit && isPlanActivity(a) && !left(a) && (!org || a.org_unit_id === org) && (!q || String(a.name).toLowerCase().includes(q.toLowerCase())));
+  const base = db.activity_plan_lines.filter(a => a.unit_id === unit && isPlanActivity(a) && !left(a) && (!org || a.org_unit_id === org) && (!q || String(a.name).toLowerCase().includes(q.toLowerCase())));
+  const nBad = base.filter(a => planIssues(a).length).length;
+  const acts = bad ? base.filter(a => planIssues(a).length) : base;
   const groups = new Map<string, { k?: Row; o?: Row; rows: Row[] }>();
   acts.forEach(a => { const k = byId(db.key_results, a.key_result_id); const o = k && byId(db.objectives, k.objective_id); const g = k?.id || 'none'; (groups.get(g) || groups.set(g, { k, o, rows: [] }).get(g)!).rows.push(a); });
   const list = [...groups.values()].sort((a, b) => String(a.o?.text || '~').localeCompare(String(b.o?.text || '~')) || (a.k?.sort || 0) - (b.k?.sort || 0));
@@ -29,13 +42,14 @@ export function ActivityPlan() {
       <p>Activities from the ERP are marked <i>ERP</i>. You can correct them here, but loading a new ERP export replaces their plan with the ERP's. Activities added here stay as they are.</p></>}
     actions={mayEdit ? <button className="btn pri" onClick={() => setEdit({ unit_id: unit, target_logic: 'average', monthly: Array(12).fill(null) })}>+ Activity</button> : undefined}>
     <Cmd><label className="mini">Organisation <select value={org} onChange={e => setOrg(e.target.value)}><option value="">Whole unit</option>{orgs.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
-      <input placeholder="Search activities" value={q} onChange={e => setQ(e.target.value)} style={{ maxWidth: 220 }} /><span className="mini">{acts.length} activities</span></Cmd>
+      <input placeholder="Search activities" value={q} onChange={e => setQ(e.target.value)} style={{ maxWidth: 220 }} />
+      <label className="mini"><input type="checkbox" checked={bad} onChange={e => setBad(e.target.checked)} /> Needs attention ({nBad})</label><span className="mini">{acts.length} activities</span></Cmd>
     {!acts.length ? <Empty>No activities yet.{mayEdit && ' Use + Activity to add one.'}</Empty> :
     <div className="tw"><table className="t"><thead><tr><th>Activity</th><th>Owner</th><th>Measure</th>{MONTHS.map(x => <th key={x} className="n">{x}</th>)}<th className="n">Year</th></tr></thead>
       <tbody>{list.map(g => <Fragment key={g.k?.id || 'none'}>
         <tr className="g"><td colSpan={16}><b>{g.k ? g.k.title : 'Not linked to a key result'}</b>{g.o && <div className="mini">{g.o.text}</div>}</td></tr>
         {g.rows.sort((a, b) => (a.sort || 0) - (b.sort || 0)).map(a => <tr key={a.id} className={mayEdit ? 'click' : undefined} onClick={() => mayEdit && setEdit(a)}>
-          <td className="ind">{a.name}{a.source === 'erp' ? <> <Pill>ERP</Pill></> : <> <Pill tone="good">Studio</Pill></>}</td>
+          <td className="ind">{a.name}{a.source === 'erp' ? <> <Pill>ERP</Pill></> : <> <Pill tone="good">Studio</Pill></>}{planIssues(a).length > 0 && <div className="mini" style={{ color: 'var(--bad)' }}>⚠ {planIssues(a).join(' · ')}</div>}</td>
           <td>{owner(a.owner_position_id)}</td><td className="mini">{a.uom || '—'} · {a.target_logic}</td>
           {MONTHS.map((x, i) => { const v = (a.monthly || [])[i]; return <td key={x} className="n mini">{v ? fmt(Number(v), 2) : ''}</td>; })}
           <td className="n">{a.annual_target != null ? fmt(Number(a.annual_target), 2) : '—'}</td></tr>)}
