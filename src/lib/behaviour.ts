@@ -60,16 +60,26 @@ export function scorePerson(form: Form, ratings: { relation: Relation; scores: R
   return { total: any ? total : null, max: formMax(form), categories, raters: counts };
 }
 
-/** Suggest raters from the org chart: supervisor = the head above, peers = people with the same supervisor at the same level,
-    subordinates = people whose supervisor is this person, self = the person. Only relations the form uses. */
-export function suggestRaters(db: DB, people: Row[], forms: Forms, opts: { peers: number; subs: number }, managerOf: (db: DB, p: Row) => Row | undefined) {
-  const live = db.positions.filter(p => p.holder_name && p.status !== 'Vacant');
-  const mgr = new Map<string, string | undefined>(live.map(p => [p.id, managerOf(db, p)?.id]));
+/** The supervisor who can actually rate: the nearest filled head above the person (a vacant head is skipped and the next level up is used). */
+export function filledSupervisor(db: DB, pos: Row): Row | undefined {
+  let org = db.org_units.find(u => u.id === pos.org_unit_id);
+  while (org) {
+    const h = db.positions.find(p => p.org_unit_id === org!.id && p.level !== 'employee' && p.id !== pos.id && p.holder_name && p.status !== 'Vacant');
+    if (h) return h; org = db.org_units.find(u => u.id === org!.parent_id);
+  }
+  return undefined;
+}
+
+/** Assign raters from the org chart: supervisor = the nearest filled head above, peers = people with the same supervisor at the same level,
+    subordinates = people whose supervisor is this person, self = the person. Only relations the form uses; vacant positions never rate. */
+export function suggestRaters(db: DB, people: Row[], forms: Forms, opts: { peers: number; subs: number }) {
+  const live = db.positions.filter(p => p.holder_name && p.status !== 'Vacant' && !p.okr_excluded);
+  const mgr = new Map<string, string | undefined>(live.map(p => [p.id, filledSupervisor(db, p)?.id]));
   const lead = (p: Row) => p.level !== 'employee';
   const out: { position_id: string; rater_position_id: string; relation: Relation }[] = [];
   const byName = (a: Row, b: Row) => String(a.holder_name).localeCompare(String(b.holder_name));
   people.forEach(p => {
-    const f = forms[formKeyOf(p)]; const m = mgr.get(p.id) ?? managerOf(db, p)?.id;
+    const f = forms[formKeyOf(p)]; const m = mgr.has(p.id) ? mgr.get(p.id) : filledSupervisor(db, p)?.id;
     if (f.raters.self) out.push({ position_id: p.id, rater_position_id: p.id, relation: 'self' });
     if (f.raters.supervisor && m && m !== p.id) out.push({ position_id: p.id, rater_position_id: m, relation: 'supervisor' });
     if (f.raters.peer && m) live.filter(x => x.id !== p.id && x.id !== m && mgr.get(x.id) === m && lead(x) === lead(p)).sort(byName).slice(0, opts.peers).forEach(x => out.push({ position_id: p.id, rater_position_id: x.id, relation: 'peer' }));
