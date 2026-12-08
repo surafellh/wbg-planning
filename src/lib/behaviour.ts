@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { sb, fetchAll } from './supabase';
 import { FY, bandOf, type Period } from './calc';
-import type { DB, Row } from './data';
+import { byId, type DB, type Row } from './data';
 
 export type Relation = 'supervisor' | 'peer' | 'subordinate' | 'self';
 export type FormKey = 'employee' | 'manager' | 'ceo';
@@ -124,3 +124,21 @@ export function finalScore(db: DB, R: number | null, beh: { total: number; max: 
 }
 
 export async function saveForms(forms: Forms) { return sb.from('app_settings').upsert({ key: 'behavior_forms', value: forms }); }
+
+/** People who are rated: filled positions not excluded from OKR, optionally one unit. */
+export const rated = (db: DB, unit?: string | null) => db.positions.filter(p => p.holder_name && p.status !== 'Vacant' && !p.okr_excluded && (!unit || p.unit_id === unit));
+
+/** Assign raters automatically for everyone rated (all active units, or one unit). Existing assignments are kept; only missing ones are added.
+    Pending assignments whose rater is now vacant are removed (they could never be answered). */
+export async function autoAssign(db: DB, round: Row, raters: Row[], unit?: string | null, opts = { peers: 3, subs: 5 }) {
+  const people = rated(db, unit).filter(p => byId(db.org_units, p.unit_id)?.active !== false);
+  const mine = raters.filter(r => r.round_id === round.id);
+  const dead = mine.filter(r => r.status === 'Pending' && !Object.keys(r.scores || {}).length && (() => { const x = byId(db.positions, r.rater_position_id); return !x || !x.holder_name || x.status === 'Vacant'; })());
+  for (const r of dead) { const { error } = await sb.from('behavior_raters').delete().eq('id', r.id).eq('status', 'Pending'); if (error) return { error, added: 0, removed: 0, people: people.length }; }
+  const have = new Set(mine.map(r => r.position_id + '|' + r.rater_position_id));
+  const fresh = suggestRaters(db, people, formsOf(db), opts).filter(x => !have.has(x.position_id + '|' + x.rater_position_id)).map(x => ({ ...x, round_id: round.id }));
+  for (let i = 0; i < fresh.length; i += 500) { const { error } = await sb.from('behavior_raters').upsert(fresh.slice(i, i + 500), { onConflict: 'round_id,position_id,rater_position_id', ignoreDuplicates: true }); if (error) return { error, added: i, removed: dead.length, people: people.length }; }
+  return { error: null, added: fresh.length, removed: dead.length, people: people.length };
+}
+export const assignedMsg = (a: { added: number; removed: number; people: number }) => `Raters assigned automatically for ${a.people} people: ${a.added} added${a.removed ? `, ${a.removed} vacant raters removed` : ''}`;
+
