@@ -17,7 +17,8 @@ export function ActivityPlan() {
   if (!db) return null;
   if (!unit) return <Page title="Activity plan"><Empty>Pick a unit.</Empty></Page>;
   const mayEdit = can('editPlan');
-  const acts = db.activity_plan_lines.filter(a => a.unit_id === unit && isPlanActivity(a) && (!org || a.org_unit_id === org) && (!q || String(a.name).toLowerCase().includes(q.toLowerCase())));
+  const left = (a: Row) => { const p = byId(db.positions, a.owner_position_id); return !p || p.okr_excluded; };
+  const acts = db.activity_plan_lines.filter(a => a.unit_id === unit && isPlanActivity(a) && !left(a) && (!org || a.org_unit_id === org) && (!q || String(a.name).toLowerCase().includes(q.toLowerCase())));
   const groups = new Map<string, { k?: Row; o?: Row; rows: Row[] }>();
   acts.forEach(a => { const k = byId(db.key_results, a.key_result_id); const o = k && byId(db.objectives, k.objective_id); const g = k?.id || 'none'; (groups.get(g) || groups.set(g, { k, o, rows: [] }).get(g)!).rows.push(a); });
   const list = [...groups.values()].sort((a, b) => String(a.o?.text || '~').localeCompare(String(b.o?.text || '~')) || (a.k?.sort || 0) - (b.k?.sort || 0));
