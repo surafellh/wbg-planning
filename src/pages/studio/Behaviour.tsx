@@ -4,12 +4,11 @@ import { useData, useSave, byId, notifyPositions, ROLE_NAME, type DB, type Row }
 import { sb, SPACE } from '../../lib/supabase';
 import { FY, fmt, personResult } from '../../lib/calc';
 import { Page, Cmd, Seg, Pill, Empty, NumIn } from '../../lib/ui';
-import { useBehaviour, formsOf, formKeyOf, formMax, raterTotal, scorePerson, suggestRaters, roundLabel, finalScore, saveForms, DEFAULT_FORMS, FORM_KEYS, RELATIONS, REL_NAME, type Forms, type FormKey } from '../../lib/behaviour';
+import { useBehaviour, formsOf, formKeyOf, formMax, raterTotal, scorePerson, roundLabel, finalScore, saveForms, autoAssign, assignedMsg, rated, DEFAULT_FORMS, FORM_KEYS, RELATIONS, REL_NAME, type Forms, type FormKey } from '../../lib/behaviour';
 import { EVAL_HELP, RateForm } from '../work/Evaluations';
 
 type B = ReturnType<typeof useBehaviour>;
 const STATUS_TONE: Record<string, string> = { Draft: 'info', Open: 'warn', Closed: 'good' };
-const rated = (db: DB, unit?: string | null) => db.positions.filter(p => p.holder_name && p.status !== 'Vacant' && !p.okr_excluded && (!unit || p.unit_id === unit));
 const csv = (name: string, rows: (string | number | null | undefined)[][]) => {
   const t = rows.map(r => r.map(v => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }).join(',')).join('\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + t], { type: 'text/csv' })); a.download = name + '.csv'; a.click();
@@ -46,20 +45,6 @@ async function calculate(db: DB, round: Row, raters: Row[]) {
   const { error } = await sb.from('behavior_results').upsert(rows, { onConflict: 'round_id,position_id' });
   return { error, n: rows.length };
 }
-
-/** Assign raters automatically for everyone rated (all active units, or one unit). Existing assignments are kept; only missing ones are added.
-    Pending assignments whose rater is now vacant are removed (they could never be answered). */
-async function autoAssign(db: DB, round: Row, raters: Row[], unit?: string | null, opts = { peers: 3, subs: 5 }) {
-  const people = rated(db, unit).filter(p => byId(db.org_units, p.unit_id)?.active !== false);
-  const mine = raters.filter(r => r.round_id === round.id);
-  const dead = mine.filter(r => r.status === 'Pending' && !Object.keys(r.scores || {}).length && (() => { const x = byId(db.positions, r.rater_position_id); return !x || !x.holder_name || x.status === 'Vacant'; })());
-  for (const r of dead) { const { error } = await sb.from('behavior_raters').delete().eq('id', r.id).eq('status', 'Pending'); if (error) return { error, added: 0, removed: 0, people: people.length }; }
-  const have = new Set(mine.map(r => r.position_id + '|' + r.rater_position_id));
-  const fresh = suggestRaters(db, people, formsOf(db), opts).filter(x => !have.has(x.position_id + '|' + x.rater_position_id)).map(x => ({ ...x, round_id: round.id }));
-  for (let i = 0; i < fresh.length; i += 500) { const { error } = await sb.from('behavior_raters').upsert(fresh.slice(i, i + 500), { onConflict: 'round_id,position_id,rater_position_id', ignoreDuplicates: true }); if (error) return { error, added: i, removed: dead.length, people: people.length }; }
-  return { error: null, added: fresh.length, removed: dead.length, people: people.length };
-}
-const assignedMsg = (a: { added: number; removed: number; people: number }) => `Raters assigned automatically for ${a.people} people: ${a.added} added${a.removed ? `, ${a.removed} vacant raters removed` : ''}`;
 
 function RoundsTab({ B, rounds, onPick }: { B: B; rounds: Row[]; onPick: (id: string) => void }) {
   const { db, toast } = useData(); const [half, setHalf] = useState<number>(1); const [busy, setBusy] = useState(false); if (!db) return null;
