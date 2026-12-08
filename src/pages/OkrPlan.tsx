@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useData, useSave, byId, type DB, type Row } from '../lib/data';
 import { sb } from '../lib/supabase';
 import { krsOf, childObjectives, sum, fmt, pct, linesOf, MONTHS, AGG_NAME, DIR_NAME, subtreeIds, ownShare, objScore, liveObj, type Period } from '../lib/calc';
+import { TransferModal } from './studio/Transfer';
 import { Page, Cmd, Modal, Pill, Empty, NumIn, Seg, PeriodPicker, usePeriod, OrgFilter, MoreMenu, WeightSplit } from '../lib/ui';
 import { Link } from 'react-router-dom';
 import { unitGoalsTree, topObjectives, unlinked, ObjCard, KrDrawer, ensureUnitGoal, isFunctionUnit, groupGoalsOf, WeightChip } from './Goals';
@@ -75,7 +76,7 @@ function ObjModal({ unit, init, onClose, parentOrg }: { unit: string; init: Row;
 
 /** Key result builder. `requestOnly`: the OKR plan is approved, so target changes go to Group Strategy as a change request instead of applying at once. */
 export function KrModal({ unit, init, onClose, requestOnly, focus }: { unit: string; init: Row; onClose: () => void; requestOnly?: boolean; focus?: 'targets' }) {
-  const { db, me, user } = useData(); const save = useSave();
+  const { db, me, user } = useData(); const save = useSave(); const [xfer, setXfer] = useState(false);
   const link0 = db?.kr_plan_links.find(l => l.kr_id === init.id);
   const t0 = Object.fromEntries((db?.kr_targets || []).filter(t => t.kr_id === init.id).map(t => [t.quarter, Number(t.target)]));
   const m0 = Object.fromEntries((db?.kr_month_targets || []).filter(t => t.kr_id === init.id).map(t => [t.month, Number(t.target)]));
@@ -161,7 +162,8 @@ export function KrModal({ unit, init, onClose, requestOnly, focus }: { unit: str
       <label className="f">Reason<input type="text" value={f.state_reason || ''} onChange={e => set('state_reason', e.target.value)} placeholder="Why the target or state changed" /></label>
       <label className="f">Evidence link<input type="text" value={f.state_evidence || ''} onChange={e => set('state_evidence', e.target.value)} /></label></div>
       <p className="note">Pausing or dropping keeps the history but removes it from scores. Changing the target after approval: use Work → Plan → Targets (sent for approval) or a rescope. Every change is in the audit log.</p></div>}
-    <div className="row end">{f.id && <button className="btn danger" onClick={async () => { if (confirm('Delete this key result?') && await save(() => sb.from('key_results').delete().eq('id', f.id), ['key_results', 'check_ins'], 'Deleted')) onClose(); }}>Delete</button>}<span className="sp" /><button className="btn" onClick={onClose}>Cancel</button><button className="btn pri" disabled={!f.title?.trim()} onClick={go}>Save</button></div>
+    <div className="row end">{f.id && <button className="btn danger" onClick={async () => { if (confirm('Delete this key result?') && await save(() => sb.from('key_results').delete().eq('id', f.id), ['key_results', 'check_ins'], 'Deleted')) onClose(); }}>Delete</button>}{f.id && <button className="btn" onClick={() => setXfer(true)} data-tip="Give this key result to someone else, or move it to another objective">Transfer…</button>}<span className="sp" /><button className="btn" onClick={onClose}>Cancel</button><button className="btn pri" disabled={!f.title?.trim()} onClick={go}>Save</button></div>
+    {xfer && <TransferModal kind="kr" item={init} onClose={() => { setXfer(false); onClose(); }} />}
   </Modal>;
 }
 
@@ -201,7 +203,7 @@ function HeadView({ myOrg, p, extra, onKr, onNew }: { myOrg: string; p: Period; 
 export default function OkrPlan() {
   const { db, unit, me, line } = useData(); const save = useSave();
   const isDeptHead = !!me && ['department', 'division'].includes(me.level) && me.role !== 'employee';
-  const [p, setP] = usePeriod(); const [org, setOrg] = useState(() => isDeptHead ? me!.org_unit_id : ''); const [simple, setSimple] = useState<'mine' | 'all'>(isDeptHead ? 'mine' : 'all'); const [om, setOm] = useState<Row | null>(null); const [gm, setGm] = useState<Row | null>(null); const [km, setKm] = useState<Row | null>(null); const [kr, setKr] = useState<string | null>(null);
+  const [p, setP] = usePeriod(); const [org, setOrg] = useState(() => isDeptHead ? me!.org_unit_id : ''); const [simple, setSimple] = useState<'mine' | 'all'>(isDeptHead ? 'mine' : 'all'); const [om, setOm] = useState<Row | null>(null); const [gm, setGm] = useState<Row | null>(null); const [km, setKm] = useState<Row | null>(null); const [kr, setKr] = useState<string | null>(null); const [xo, setXo] = useState<Row | null>(null);
   if (!db || !unit) return null;
   const tree = unitGoalsTree(db, unit); const loose = unlinked(db, unit);
   const headMode = isDeptHead && (simple === 'mine' || !!line) && me!.unit_id === unit; const parentOrg = me ? byId(db.org_units, me.org_unit_id)?.parent_id : null;
@@ -216,6 +218,7 @@ export default function OkrPlan() {
         { label: '+ Key result', onClick: () => setKm({ objective_id: o.id, owner_position_id: o.owner_position_id }) },
         { label: '+ Objective below', tip: 'Cascade: a department or division objective that delivers this one', onClick: () => setOm({ unit_id: unit, org_unit_id: o.org_unit_id, parent_objective_id: o.id, owner_position_id: null }) },
         { label: 'Edit', onClick: () => setOm(o) },
+        { label: 'Transfer…', tip: 'Give this objective (with its key results and activities) to someone else, or place it under another objective', onClick: () => setXo(o) },
         { label: `Own key results share (${ownShare(db, o)}%)…`, hidden: !both, tip: 'How much of the score comes from its own key results; the rest from the objectives below', onClick: () => { const v = prompt('Share of the score from its own key results (0–100). The rest comes from the objectives below.', String(ownShare(db, o))); const n = v == null ? NaN : Number(v); if (!isNaN(n) && n >= 0 && n <= 100) save(() => sb.from('objectives').update({ own_weight: n }).eq('id', o.id), ['objectives'], 'Share saved'); } },
         { label: paused ? 'Resume' : 'Pause', tip: 'Pause: keep it but stop scoring it. Resume any time.', onClick: () => { const st = paused ? 'active' : 'paused'; const why = st === 'paused' ? prompt('Why is it paused?') : ''; if (st === 'paused' && !why) return; save(() => sb.from('objectives').update({ state: st, state_reason: why || null }).eq('id', o.id), ['objectives'], st === 'paused' ? 'Paused' : 'Resumed'); } },
         { label: 'Delete', danger: true, onClick: () => { if (confirm('Delete this objective and its key results?')) save(() => sb.from('objectives').delete().eq('id', o.id), ['objectives', 'key_results'], 'Deleted'); } },
@@ -244,6 +247,7 @@ export default function OkrPlan() {
     {gm && <GoalModal init={gm} unit={unit} group={false} onClose={() => setGm(null)} />}
     {om && <ObjModal unit={unit} init={om} onClose={() => setOm(null)} parentOrg={headMode ? parentOrg : null} />}
     {km && <KrModal unit={unit} init={km} onClose={() => setKm(null)} />}
+    {xo && <TransferModal kind="objective" item={xo} onClose={() => setXo(null)} />}
     {kr && <KrDrawer id={kr} onClose={() => setKr(null)} />}
   </Page>;
 }
