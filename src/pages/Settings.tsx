@@ -131,7 +131,11 @@ function ErpRefresh() {
       const objs = pre.objectives.map(r => { const e = kept.get(r.id); return e ? { ...r, parent_objective_id: e.parent_objective_id, unit_goal_id: null, level: e.level, weight_to_parent: e.weight_to_parent } : r; });
       const ids = new Set<string>(); const out: Row[] = []; let left = objs;
       while (left.length) { const ready = left.filter(r => !r.parent_objective_id || ids.has(r.parent_objective_id) || !left.some(x => x.id === r.parent_objective_id)); if (!ready.length) { out.push(...left); break; } ready.forEach(r => { ids.add(r.id); out.push(r); }); left = left.filter(r => !ids.has(r.id)); }
-      await put('objectives', out); await put('key_results', pre.key_results); await put('activity_plan_lines', pre.activity_plan_lines);
+      await put('objectives', out); await put('key_results', pre.key_results); // achievement recorded in the app is kept for months the ERP has nothing for
+      const had = new Map(db!.activity_plan_lines.map(a => [a.id, a.actual_monthly || []]));
+      const acts = pre.activity_plan_lines.map(r => { const h = had.get(r.id) as any[] | undefined; if (!h) return r;
+        return { ...r, actual_monthly: Array.from({ length: 12 }, (_, i) => { const v = (r.actual_monthly || [])[i]; return v != null && Number(v) !== 0 ? v : h[i] ?? v ?? null; }) }; });
+      await put('activity_plan_lines', acts);
       // key results with activities are measured by them; weights at every level are set again from the ERP weights
       for (const f of ['link_kr_activities', 'rebalance_weights']) { const { error } = await sb.rpc(f, { sp: SPACE }); if (error) throw new Error(`${f}: ${error.message}`); }
       add('Key results linked to their activities; weights set at every level');

@@ -170,10 +170,12 @@ export function krSources(db: DB, k: Row): Row[] {
     if (ix.pos.get(s.owner_position_id)?.okr_excluded) continue; if (ix.obj.get(s.objective_id)?.status === 'Archived') continue; out.push(s); }
   db.cache.set(ck, out); return out;
 }
+/** An operating-plan activity: loaded from the ERP or entered in the app (not the older annual-plan workbook lines). */
+export const isPlanActivity = (a: Row) => a.erp_activity_id != null || a.source === 'app';
 /** id lookups built once per data load */
 export function indexes(db: DB): { kr: Map<string, Row>; obj: Map<string, Row>; pos: Map<string, Row>; actsByKr: Map<string, Row[]> } {
   if (db.cache.has('ix')) return db.cache.get('ix');
-  const actsByKr = new Map<string, Row[]>(); db.activity_plan_lines.forEach(a => { if (a.key_result_id && a.erp_activity_id != null) (actsByKr.get(a.key_result_id) || actsByKr.set(a.key_result_id, []).get(a.key_result_id)!).push(a); });
+  const actsByKr = new Map<string, Row[]>(); db.activity_plan_lines.forEach(a => { if (a.key_result_id && isPlanActivity(a)) (actsByKr.get(a.key_result_id) || actsByKr.set(a.key_result_id, []).get(a.key_result_id)!).push(a); });
   const r = { kr: new Map(db.key_results.map(x => [x.id, x])), obj: new Map(db.objectives.map(x => [x.id, x])), pos: new Map(db.positions.map(x => [x.id, x])), actsByKr };
   db.cache.set('ix', r); return r;
 }
@@ -332,9 +334,12 @@ export function personResult(db: DB, pos: Row, p: Period = currentPeriod('Q')) {
   }
   if (personal == null) { const d = delivScore(db, new Set([pos.id]), p); personal = d.score; if (d.total) basis = `${d.accepted}/${d.due} due deliverables accepted`; }
   if (personal == null) {
+    // the person's own objectives, each weighted by its share of the person's ERP scorecard (the ERP weights of its key results);
+    // combined organisation key results the person owns as a head are left out: they are the organisation part, not personal work
     const own = db.objectives.filter(o => o.owner_position_id === pos.id && o.level === 'individual' && o.status !== 'Archived');
-    const ks = db.key_results.filter(k => k.owner_position_id === pos.id && (k.state || 'active') === 'active' && !own.some(o => o.id === k.objective_id) && db.objectives.some(o => o.id === k.objective_id && o.status !== 'Archived'));
-    const items: [number, number | null][] = [...own.map(o => [1, objScore(db, o, p)] as [number, number | null]), ...ks.map(k => [Number(k.weight) || 1, krState(db, k, p).progress] as [number, number | null])];
+    const share = (o: Row) => sum(krsOf(db, o.id).map(k => Number(k.erp_weight ?? k.weight) || 0)) || 1;
+    const ks = db.key_results.filter(k => k.owner_position_id === pos.id && (k.state || 'active') === 'active' && k.measure !== 'rollup' && !own.some(o => o.id === k.objective_id) && db.objectives.some(o => o.id === k.objective_id && o.status !== 'Archived'));
+    const items: [number, number | null][] = [...own.map(o => [share(o), objScore(db, o, p)] as [number, number | null]), ...ks.map(k => [Number(k.erp_weight ?? k.weight) || 1, krState(db, k, p).progress] as [number, number | null])];
     if (items.length) { personal = dueWeighted(db, items, p); basis = `${ks.length} key results owned`; }
   }
   if (!basis) basis = 'No personal items yet';

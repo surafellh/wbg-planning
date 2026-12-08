@@ -17,6 +17,7 @@ import { PerfOrg, PerfPeople } from './pages/Performance';
 import Reports from './pages/Reports';
 import { SettingsPeople, SettingsImport } from './pages/Settings';
 import { ActivityProgress } from './pages/work/Activities';
+import { ActivityPlan } from './pages/studio/ActivityPlan';
 import { NewObjective } from './pages/work/MyGoals';
 import { InboxPage, Me, Today } from './pages/work/Inbox';
 import { PlanPage } from './pages/work/Plan';
@@ -59,7 +60,7 @@ function useNavItems(win: Win): { label?: string; items: Item[] }[] {
       { label: 'Reports', items: [{ to: '/insights/reports', label: 'Reports', icon: I.reports }, ...(can('seeGroup') ? [{ to: '/insights/group', label: 'Group view', icon: I.strategy }] : [])] }];
     const f = (xs: (Item & { k: string })[]) => xs.filter(x => W.item(x.k));
     const g: { label?: string; items: Item[] }[] = [{ items: f([{ k: 'monitor', to: '/studio/monitor', label: 'Process monitor', icon: I.monitor }]) },
-      { label: 'Plan', items: f([{ k: 'strategy', to: '/studio/strategy', label: 'Strategy builder', icon: I.strategy }, { k: 'strategy', to: '/studio/pillars', label: 'Pillar contribution', icon: I.strategy }, { k: 'okr', to: '/studio/okr', label: `${t('objective')} planner`, icon: I.goals }, { k: 'targets', to: '/studio/targets', label: 'Targets & progress', icon: I.plan }, { k: 'revenue', to: '/studio/revenue', label: 'Revenue plan', icon: I.money }, { k: 'budget', to: '/studio/budget', label: 'Budget', icon: I.money }, { k: 'resources', to: '/studio/resources', label: 'Resources & payments', icon: I.res }, { k: 'rescope', to: '/studio/rescope', label: 'Rescope & change requests', icon: I.plan }, { k: 'calendar', to: '/studio/calendar', label: 'Planning calendar', icon: I.week }]) },
+      { label: 'Plan', items: f([{ k: 'strategy', to: '/studio/strategy', label: 'Strategy builder', icon: I.strategy }, { k: 'strategy', to: '/studio/pillars', label: 'Pillar contribution', icon: I.strategy }, { k: 'okr', to: '/studio/okr', label: `${t('objective')} planner`, icon: I.goals }, { k: 'okr', to: '/studio/activities', label: 'Activity plan', icon: I.plan }, { k: 'targets', to: '/studio/targets', label: 'Targets & progress', icon: I.plan }, { k: 'revenue', to: '/studio/revenue', label: 'Revenue plan', icon: I.money }, { k: 'budget', to: '/studio/budget', label: 'Budget', icon: I.money }, { k: 'resources', to: '/studio/resources', label: 'Resources & payments', icon: I.res }, { k: 'rescope', to: '/studio/rescope', label: 'Rescope & change requests', icon: I.plan }, { k: 'calendar', to: '/studio/calendar', label: 'Planning calendar', icon: I.week }]) },
       { label: 'Performance', items: f([{ k: 'scorecards', to: '/studio/scorecards', label: 'Scorecards', icon: I.card }, { k: 'behaviour', to: '/studio/behaviour', label: 'Behavioural evaluation', icon: I.people }, { k: 'projects', to: '/studio/projects', label: 'Project portfolio', icon: I.plan }, ...(moduleOn(db, 'erp_replan') ? [{ k: 'replan', to: '/studio/replan', label: 'ERP OKR replan', icon: I.goals }] : [])]) }];
     if (W.studioAdmin) g.push({ label: 'System', items: [{ to: '/studio/framework', label: 'Configuration', icon: I.cog }, { to: '/studio/people', label: 'People & access', icon: I.people }, { to: '/studio/import', label: 'Data import', icon: I.res }, { to: '/studio/backup', label: 'Backup & restore', icon: I.res }, { to: '/studio/audit', label: 'Audit log & undo', icon: I.audit }] });
     return g.filter(x => x.items.length);
@@ -159,6 +160,7 @@ function Shell() {
         <Route path="/studio/monitor" element={S('monitor', <Monitor />)} />
         <Route path="/studio/strategy" element={S('strategy', <StrategyBuilder />)} />
         <Route path="/studio/okr" element={S('okr', <OkrPlan />)} />
+        <Route path="/studio/activities" element={S('okr', <ActivityPlan />)} />
         <Route path="/studio/targets" element={S('targets', <GoalsQuarter />)} />
         <Route path="/studio/revenue" element={S('revenue', <RevenuePlan />)} />
         <Route path="/studio/budget" element={S('budget', <BudgetPlan />)} />
