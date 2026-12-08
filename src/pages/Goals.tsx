@@ -3,10 +3,10 @@ import { Link } from 'react-router-dom';
 import { Targets } from './work/Plan';
 import { useData, useSave, byId, posName, type DB, type Row } from '../lib/data';
 import { sb } from '../lib/supabase';
-import { krActivities, activityIn, krState, objScore, objState, krsOf, childObjectives, fmt, pct, MONTHS, periodLabel, periodMonths, krTarget, krActual, monthlyValues, curMonth, qOfMonth, AGG_NAME, DIR_NAME, currentPeriod, orgScore, avg, weighted, dueWeighted, subtreeIds, unitOfObjective, krDrivers, ownShare, liveObj, type Period } from '../lib/calc';
+import { krActivities, activityIn, krSources, krState, objScore, objState, krsOf, childObjectives, fmt, pct, MONTHS, periodLabel, periodMonths, krTarget, krActual, monthlyValues, curMonth, qOfMonth, AGG_NAME, DIR_NAME, currentPeriod, orgScore, avg, weighted, dueWeighted, subtreeIds, unitOfObjective, krDrivers, ownShare, liveObj, type Period } from '../lib/calc';
 import { Page, Cmd, Ring, Bar, Pill, Drawer, Empty, Seg, PeriodPicker, usePeriod, StatusStack, Modal, StatePill, OrgFilter, NumIn, ViewTabs, WeightSplit, splitColor, MoreMenu } from '../lib/ui';
 
-export const MEASURE: Record<string, [string, string]> = { plan: ['₿', 'From the annual plan'], deliverables: ['✓', 'From deliverables'], children: ['↳', 'From the objectives below'], activities: ['▦', 'From the operating-plan activities'], manual: ['✎', 'Checked in with evidence'] };
+export const MEASURE: Record<string, [string, string]> = { plan: ['₿', 'From the annual plan'], deliverables: ['✓', 'From deliverables'], children: ['↳', 'From the objectives below'], activities: ['▦', 'From the operating-plan activities'], rollup: ['Σ', "Combined from the team's key results"], manual: ['✎', 'Checked in with evidence'] };
 const LVL: Record<string, string> = { unit: 'Unit', department: 'Department', division: 'Division' };
 
 export function unitGoalsTree(db: DB, unit: string) {
@@ -137,6 +137,9 @@ export function KrDrawer({ id, onClose, p: p0 }: { id: string; onClose: () => vo
     <div className="tw"><table className="t"><thead><tr><th>Quarter</th><th className="n">Target</th><th className="n">Actual</th><th>Progress</th><th>Status</th></tr></thead><tbody>
       {[1, 2, 3, 4].map(q => { const qs = krState(db, k, { t: 'Q', n: q }); return <tr key={q}><td>Q{q}{q === qOfMonth(curMonth()) ? ' (now)' : ''}</td><td className="n">{fmt(qs.target, 1)}</td><td className="n">{fmt(qs.actual, 1)}</td><td><Bar p={qs.progress} /> {pct(qs.progress)}</td><td><StatePill s={qs} /></td></tr>; })}
     </tbody></table></div>
+    {k.measure === 'rollup' && <div><h4>{k.rollup_method === 'sum' ? 'Added up from' : 'Averaged from'} the team's key results</h4><div className="tw"><table className="t"><thead><tr><th>Key result</th><th>Owner</th><th className="n">Target</th><th className="n">Actual</th><th>Progress</th></tr></thead><tbody>
+      {krSources(db, k).map(x => { const r = krState(db, x, p); return <tr key={x.id}><td>{x.title}<div className="mini">{byId(db.objectives, x.objective_id)?.text}</div></td><td>{posName(db, x.owner_position_id)}</td><td className="n">{fmt(r.target, 1)}</td><td className="n">{fmt(r.actual, 1)}</td><td><Bar p={r.progress} /> {pct(r.progress)}</td></tr>; })}
+    </tbody></table></div><div className="mini">{k.rollup_method === 'sum' ? 'The team split one target between them, so the shares are added: progress = total achieved ÷ total target.' : 'Progress = the average progress of these key results.'}</div></div>}
     {k.measure === 'activities' && <div><h4>Activities that measure it</h4><div className="tw"><table className="t"><thead><tr><th>Activity</th><th>Owner</th><th>Method</th><th className="n">Planned</th><th className="n">Achieved</th><th>Achievement</th></tr></thead><tbody>
       {krActivities(db, k).map(a => { const r = activityIn(a, periodMonths(p).filter(x => x <= curMonth())); return <tr key={a.id}><td>{a.name}<div className="mini">{a.uom || ''}</div></td><td>{posName(db, a.owner_position_id)}</td><td>{a.target_logic}</td><td className="n">{fmt(r.plan, 2)}</td><td className="n">{fmt(r.actual, 2)}</td><td>{r.pct == null ? <span className="mini">Not due</span> : <><Bar p={Math.min(r.pct, 1)} /> {pct(r.pct)}</>}</td></tr>; })}
     </tbody></table></div><div className="mini">The key result's progress is the average achievement of these activities ({periodLabel(p)}, months passed so far), each capped at 100%.</div></div>}

@@ -125,7 +125,11 @@ function ErpRefresh() {
       await put('org_units', pre.org_units); await put('positions', pre.positions);
       for (const e of pre.emails) await sb.from('positions').update({ email: e.email }).eq('id', e.id).is('email', null);
       if (pre.emails.length) add(`emails linked: ${pre.emails.length}`);
-      const ids = new Set<string>(); const out: Row[] = []; let left = pre.objectives;
+      // a person's objective that now sits under a unified organisation objective stays there (the ERP knows only its own cascade)
+      const unified = new Set(db!.objectives.filter(o => o.origin === 'unified').map(o => o.id));
+      const kept = new Map(db!.objectives.filter(o => o.parent_objective_id && unified.has(o.parent_objective_id)).map(o => [o.id, o]));
+      const objs = pre.objectives.map(r => { const e = kept.get(r.id); return e ? { ...r, parent_objective_id: e.parent_objective_id, unit_goal_id: null, level: e.level, weight_to_parent: e.weight_to_parent } : r; });
+      const ids = new Set<string>(); const out: Row[] = []; let left = objs;
       while (left.length) { const ready = left.filter(r => !r.parent_objective_id || ids.has(r.parent_objective_id) || !left.some(x => x.id === r.parent_objective_id)); if (!ready.length) { out.push(...left); break; } ready.forEach(r => { ids.add(r.id); out.push(r); }); left = left.filter(r => !ids.has(r.id)); }
       await put('objectives', out); await put('key_results', pre.key_results); await put('activity_plan_lines', pre.activity_plan_lines);
       // key results with activities are measured by them; weights at every level are set again from the ERP weights
