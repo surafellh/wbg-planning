@@ -170,10 +170,12 @@ export function krSources(db: DB, k: Row): Row[] {
     if (ix.pos.get(s.owner_position_id)?.okr_excluded) continue; if (ix.obj.get(s.objective_id)?.status === 'Archived') continue; out.push(s); }
   db.cache.set(ck, out); return out;
 }
+/** An operating-plan activity: loaded from the ERP or entered in the app (not the older annual-plan workbook lines). */
+export const isPlanActivity = (a: Row) => a.erp_activity_id != null || a.source === 'app';
 /** id lookups built once per data load */
 export function indexes(db: DB): { kr: Map<string, Row>; obj: Map<string, Row>; pos: Map<string, Row>; actsByKr: Map<string, Row[]> } {
   if (db.cache.has('ix')) return db.cache.get('ix');
-  const actsByKr = new Map<string, Row[]>(); db.activity_plan_lines.forEach(a => { if (a.key_result_id && a.erp_activity_id != null) (actsByKr.get(a.key_result_id) || actsByKr.set(a.key_result_id, []).get(a.key_result_id)!).push(a); });
+  const actsByKr = new Map<string, Row[]>(); db.activity_plan_lines.forEach(a => { if (a.key_result_id && isPlanActivity(a)) (actsByKr.get(a.key_result_id) || actsByKr.set(a.key_result_id, []).get(a.key_result_id)!).push(a); });
   const r = { kr: new Map(db.key_results.map(x => [x.id, x])), obj: new Map(db.objectives.map(x => [x.id, x])), pos: new Map(db.positions.map(x => [x.id, x])), actsByKr };
   db.cache.set('ix', r); return r;
 }
