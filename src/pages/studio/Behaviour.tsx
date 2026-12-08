@@ -46,6 +46,14 @@ async function calculate(db: DB, round: Row, raters: Row[]) {
   return { error, n: rows.length };
 }
 
+/** Demo only: realistic sample scores, stable per person (each person gets a level; raters vary around it; self a bit higher). */
+function sampleScores(db: DB, r: Row) {
+  const h = (t: string) => { let x = 2166136261; for (const c of t) { x ^= c.charCodeAt(0); x = Math.imul(x, 16777619); } return ((x >>> 0) % 1000) / 1000; };
+  const pos = byId(db.positions, r.position_id); const form = formsOf(db)[pos ? formKeyOf(pos) : 'employee'];
+  const level = 2.7 + h(r.position_id) * 1.9 + (r.relation === 'self' ? 0.35 : 0);
+  return Object.fromEntries(form.categories.flatMap(c => c.criteria.map(x => [x.code, Math.max(1, Math.min(5, Math.round(level + (h(r.id + x.code) - 0.5) * 1.6)))])));
+}
+
 function RoundsTab({ B, rounds, onPick }: { B: B; rounds: Row[]; onPick: (id: string) => void }) {
   const { db, toast } = useData(); const [half, setHalf] = useState<number>(1); const [busy, setBusy] = useState(false); if (!db) return null;
   const run = async (fn: () => Promise<string | null>) => { setBusy(true); const e = await fn(); setBusy(false); if (e) toast('Not saved: ' + e); await B.reload(); };
@@ -62,6 +70,21 @@ function RoundsTab({ B, rounds, onPick }: { B: B; rounds: Row[]; onPick: (id: st
       return null;
     });
   }
+  async function fillDemo(r: Row) {
+    if (SPACE !== 'demo') return;
+    if (!confirm(`Demo only: fill every rating not yet submitted in ${roundLabel(r)} with sample scores, then close the round and calculate results?`)) return;
+    await run(async () => {
+      const a = await autoAssign(db!, r, B.raters); if (a.error) return a.error.message;
+      const { data: all, error: e1 } = await sb.from('behavior_raters').select('*').eq('round_id', r.id); if (e1) return e1.message;
+      const now = new Date().toISOString();
+      const rows = (all || []).filter(x => x.status === 'Pending').map(x => ({ ...x, scores: sampleScores(db!, x), comment: 'Demo sample rating', status: 'Submitted', submitted_at: now }));
+      for (let i = 0; i < rows.length; i += 500) { const { error } = await sb.from('behavior_raters').upsert(rows.slice(i, i + 500)); if (error) return error.message; }
+      const done = (all || []).map(x => rows.find(y => y.id === x.id) || x);
+      const c = await calculate(db!, r, done); if (c.error) return c.error.message;
+      const { error } = await sb.from('behavior_rounds').update({ status: 'Closed', closed_at: now, ...(r.opened_at ? {} : { opened_at: now }) }).eq('id', r.id); if (error) return error.message;
+      toast(`Demo: ${rows.length} sample ratings filled, ${c.n} results calculated. See Insights → People with “Half”.`); return null;
+    });
+  }
   return <>
     <Cmd right={<><Seg value={half} options={[[1, 'H1 (Q1–Q2)'], [2, 'H2 (Q3–Q4)']]} onChange={setHalf} /><button className="btn pri" disabled={busy || exists} title={exists ? 'This round already exists' : ''} onClick={() => run(async () => { const { data, error } = await sb.from('behavior_rounds').insert({ fiscal_year: FY, half, title: `${FY} H${half} behavioural evaluation` }).select().single(); if (error) return error.message; const a = await autoAssign(db!, data, []); if (a.error) return a.error.message; toast('Round created. ' + assignedMsg(a)); return null; })}>Create round {FY} H{half}</button></>} />
     {!rounds.length ? <Empty>No rounds yet. Create the round for the half year above.</Empty> : <div className="tw"><table className="t"><thead><tr><th>Round</th><th>Status</th><th className="n">People</th><th className="n">Ratings submitted</th><th /></tr></thead><tbody>
@@ -72,6 +95,7 @@ function RoundsTab({ B, rounds, onPick }: { B: B; rounds: Row[]; onPick: (id: st
             {r.status !== 'Closed' && <button className="btn sm" disabled={busy} title="Add the supervisor, peers, subordinates and self for everyone in all units (keeps what is already set)" onClick={() => run(async () => { const a = await autoAssign(db!, r, B.raters); if (a.error) return a.error.message; toast(assignedMsg(a)); return null; })}>Assign raters</button>}
             {r.status !== 'Open' && <button className="btn sm pri" disabled={busy} onClick={() => setStatus(r, 'Open')}>{r.status === 'Closed' ? 'Reopen' : 'Open'}</button>}
             {r.status === 'Open' && <button className="btn sm pri" disabled={busy} onClick={() => setStatus(r, 'Closed')}>Close & calculate</button>}
+            {SPACE === 'demo' && r.status !== 'Closed' && <button className="btn sm" disabled={busy} title="Demo only: give every rating not yet submitted a realistic sample score, then close the round and calculate" onClick={() => fillDemo(r)}>Fill sample ratings & close</button>}
             {r.status === 'Draft' && sub === 0 && <button className="btn sm danger" disabled={busy} onClick={() => { if (confirm(`Delete ${roundLabel(r)} and its ${rs.length} rater assignments? No rating has been submitted.`)) run(async () => (await sb.from('behavior_rounds').delete().eq('id', r.id)).error?.message || null); }}>Delete</button>}
           </div></td></tr>; })}
     </tbody></table></div>}
