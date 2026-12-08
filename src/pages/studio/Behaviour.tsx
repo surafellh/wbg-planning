@@ -1,11 +1,11 @@
 /* Studio → Behavioural evaluation: rounds, raters, results and the forms (Group Strategy and the system admin). */
 import { useMemo, useState } from 'react';
 import { useData, useSave, byId, notifyPositions, ROLE_NAME, type DB, type Row } from '../../lib/data';
-import { sb } from '../../lib/supabase';
+import { sb, SPACE } from '../../lib/supabase';
 import { FY, fmt, personResult } from '../../lib/calc';
 import { Page, Cmd, Seg, Pill, Empty, NumIn } from '../../lib/ui';
 import { useBehaviour, formsOf, formKeyOf, formMax, raterTotal, scorePerson, suggestRaters, roundLabel, finalScore, saveForms, DEFAULT_FORMS, FORM_KEYS, RELATIONS, REL_NAME, type Forms, type FormKey } from '../../lib/behaviour';
-import { EVAL_HELP } from '../work/Evaluations';
+import { EVAL_HELP, RateForm } from '../work/Evaluations';
 
 type B = ReturnType<typeof useBehaviour>;
 const STATUS_TONE: Record<string, string> = { Draft: 'info', Open: 'warn', Closed: 'good' };
@@ -72,7 +72,7 @@ function RoundsTab({ B, rounds, onPick }: { B: B; rounds: Row[]; onPick: (id: st
       if (status === 'Open' && r.status === 'Draft') { const a = await autoAssign(db!, r, B.raters); if (a.error) return a.error.message; if (a.added || a.removed) { const { data } = await sb.from('behavior_raters').select('*').eq('round_id', r.id); raters = data || raters; } }
       const { error } = await sb.from('behavior_rounds').update({ status, ...(status === 'Open' ? { opened_at: new Date().toISOString() } : {}), ...(status === 'Closed' ? { closed_at: new Date().toISOString() } : {}) }).eq('id', r.id);
       if (error) return error.message;
-      if (status === 'Open') { const ids = Array.from(new Set(raters.filter(x => x.round_id === r.id && x.status === 'Pending').map(x => x.rater_position_id))); await notifyPositions(db!, ids, 'behaviour', `Behavioural evaluation ${roundLabel(r)} is open — please give your ratings`, '/evaluations'); toast(`Round open · ${ids.length} raters notified`); }
+      if (status === 'Open') { const ids = Array.from(new Set(raters.filter(x => x.round_id === r.id && x.status === 'Pending').map(x => x.rater_position_id))); if (SPACE === 'demo') toast('Round open (Demo — no notifications sent; use Test-rate in the Raters tab)'); else { await notifyPositions(db!, ids, 'behaviour', `Behavioural evaluation ${roundLabel(r)} is open — please give your ratings`, '/evaluations'); toast(`Round open · ${ids.length} raters notified`); } }
       else toast(status === 'Closed' ? 'Round closed and results calculated' : 'Saved');
       return null;
     });
@@ -94,7 +94,7 @@ function RoundsTab({ B, rounds, onPick }: { B: B; rounds: Row[]; onPick: (id: st
 }
 
 function RatersTab({ B, round }: { B: B; round: Row }) {
-  const { db, unit, toast } = useData(); const save = useSave(); const [peers, setPeers] = useState<number | null>(3); const [subs, setSubs] = useState<number | null>(5); const [busy, setBusy] = useState(false); const [q, setQ] = useState('');
+  const { db, unit, toast } = useData(); const save = useSave(); const [peers, setPeers] = useState<number | null>(3); const [subs, setSubs] = useState<number | null>(5); const [busy, setBusy] = useState(false); const [q, setQ] = useState(''); const [test, setTest] = useState<Row | null>(null); const testing = SPACE === 'demo' && round.status === 'Open';
   const forms = formsOf(db); const people = useMemo(() => db ? rated(db, unit).sort((a, b) => String(a.holder_name).localeCompare(String(b.holder_name))) : [], [db, unit]);
   if (!db || !unit) return null;
   const locked = round.status === 'Closed'; const rs = B.raters.filter(r => r.round_id === round.id);
@@ -107,6 +107,8 @@ function RatersTab({ B, round }: { B: B; round: Row }) {
   return <>
     <Cmd right={<><input placeholder="Find a person" value={q} onChange={e => setQ(e.target.value)} style={{ width: 170 }} /><label className="f inline">Peers each<NumIn w={50} value={peers} onChange={setPeers} /></label><label className="f inline">Subordinates each<NumIn w={50} value={subs} onChange={setSubs} /></label><button className="btn" disabled={busy || locked} onClick={() => suggest(false)}>Assign for this unit</button><button className="btn pri" disabled={busy || locked} onClick={() => suggest(true)}>Assign for all units</button></>} />
     {locked && <div className="banner">This round is closed. Reopen it (Rounds tab) to change raters.</div>}
+    {SPACE === 'demo' && <div className="banner warn"><b>Demo test mode.</b> {round.status === 'Open' ? 'Click “Test-rate” next to any rater to fill that rating yourself and see how the evaluation and the score work. Find yourself with the search box to test your own evaluation.' : 'Open this round (Rounds tab) to test-rate.'} Test ratings stay in Demo; in Live only the real rater can rate.</div>}
+    {test && <RateForm r={test} asTester onClose={() => setTest(null)} onDone={async () => { setTest(null); await B.reload(); }} />}
     <p className="note">{people.length} people in this unit · {missing} without raters yet. Raters are assigned automatically from the org chart when a round is created and when it is opened: supervisor = the nearest filled head above (a vacant head is skipped), peers = people under the same supervisor at the same level, subordinates = people who report to the person. Assigning again only adds what is missing and never removes a rating that has been started. You can still add or remove raters by hand.</p>
     {!list.length ? <Empty>No people here.</Empty> : <div className="tw"><table className="t"><thead><tr><th>Person</th><th>Form</th>{RELATIONS.map(r => <th key={r}>{REL_NAME[r]}</th>)}</tr></thead><tbody>
       {list.map(p => { const fk = formKeyOf(p); const f = forms[fk]; const mine = rs.filter(r => r.position_id === p.id);
@@ -114,7 +116,7 @@ function RatersTab({ B, round }: { B: B; round: Row }) {
           <td><select value={p.behavior_form || ''} disabled={locked} aria-label="Form" onChange={e => save(() => sb.from('positions').update({ behavior_form: e.target.value || null }).eq('id', p.id), ['positions'], 'Form set')}>
             <option value="">Auto ({forms[p.role === 'employee' || p.level === 'employee' ? 'employee' : 'manager'].name})</option>{FORM_KEYS.map(k => <option key={k} value={k}>{forms[k].name}</option>)}</select></td>
           {RELATIONS.map(rel => <td key={rel} className="mini">{!f.raters[rel] ? <span className="note">not on this form</span> : <>
-            {mine.filter(r => r.relation === rel).map(r => <div key={r.id} className="row" style={{ gap: 4 }}><span style={{ flex: 1 }}>{rel === 'self' ? 'Self' : byId(db.positions, r.rater_position_id)?.holder_name || '—'}</span>{r.status === 'Submitted' ? <Pill tone="good">done</Pill> : <><Pill tone="info">pending</Pill>{!locked && <button className="x" aria-label="Remove rater" title="Remove" onClick={async () => { const { error } = await sb.from('behavior_raters').delete().eq('id', r.id); if (error) toast('Not saved: ' + error.message); await B.reload(); }}>×</button>}</>}</div>)}
+            {mine.filter(r => r.relation === rel).map(r => <div key={r.id} className="row" style={{ gap: 4 }}><span style={{ flex: 1 }}>{rel === 'self' ? 'Self' : byId(db.positions, r.rater_position_id)?.holder_name || '—'}</span>{testing && <button className="btn xs" title="Demo test: fill this rating yourself" onClick={() => setTest(r)}>{r.status === 'Submitted' ? 'View' : 'Test-rate'}</button>}{r.status === 'Submitted' ? <Pill tone="good">done</Pill> : <><Pill tone="info">pending</Pill>{!locked && <button className="x" aria-label="Remove rater" title="Remove" onClick={async () => { const { error } = await sb.from('behavior_raters').delete().eq('id', r.id); if (error) toast('Not saved: ' + error.message); await B.reload(); }}>×</button>}</>}</div>)}
             {!locked && rel !== 'self' && <AddRater db={db} exclude={[p.id, ...mine.map(r => r.rater_position_id)]} onAdd={async rater => { const { error } = await sb.from('behavior_raters').insert({ round_id: round.id, position_id: p.id, rater_position_id: rater, relation: rel }); if (error) toast('Not saved: ' + error.message); await B.reload(); }} />}
             {!locked && rel === 'self' && !mine.some(r => r.relation === 'self') && <button className="btn xs" onClick={async () => { const { error } = await sb.from('behavior_raters').insert({ round_id: round.id, position_id: p.id, rater_position_id: p.id, relation: 'self' }); if (error) toast('Not saved: ' + error.message); await B.reload(); }}>+ self</button>}
           </>}</td>)}</tr>; })}

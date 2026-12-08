@@ -37,7 +37,8 @@ export function EvaluationsPage() {
   </Page>;
 }
 
-function RateForm({ r, onClose, onDone }: { r: Row; onClose: () => void; onDone: () => void }) {
+/** asTester: Group Strategy filling a rating on someone's behalf to try the form — Demo only (the Studio shows it only there). */
+export function RateForm({ r, onClose, onDone, asTester }: { r: Row; onClose: () => void; onDone: () => void; asTester?: boolean }) {
   const { db, toast } = useData(); const [scores, setScores] = useState<Record<string, number>>(r.scores || {}); const [comment, setComment] = useState<string>(r.comment || ''); const [busy, setBusy] = useState(false);
   if (!db) return null;
   const pos = byId(db.positions, r.position_id)!; const form = formsOf(db)[formKeyOf(pos)]; const locked = r.status === 'Submitted';
@@ -47,12 +48,15 @@ function RateForm({ r, onClose, onDone }: { r: Row; onClose: () => void; onDone:
     if (final && !confirm('Submit this rating? You cannot change it afterwards.')) return;
     setBusy(true);
     const clean = Object.fromEntries(Object.entries(scores).filter(([k]) => all.includes(k)));
-    const { error } = await sb.rpc('submit_behavior', { rid: r.id, scores: clean, comment: comment.trim() || null, final });
+    const { error } = asTester
+      ? await sb.from('behavior_raters').update({ scores: clean, comment: comment.trim() || null, status: final ? 'Submitted' : 'Pending', submitted_at: final ? new Date().toISOString() : null }).eq('id', r.id).eq('status', 'Pending')
+      : await sb.rpc('submit_behavior', { rid: r.id, scores: clean, comment: comment.trim() || null, final });
     setBusy(false);
     if (error) { toast('Not saved: ' + error.message); return; }
     toast(final ? 'Submitted — thank you' : 'Draft saved'); onDone();
   }
   return <Modal wide title={`${r.relation === 'self' ? 'Self-evaluation' : 'Rate ' + (pos.holder_name || pos.title)} · ${form.name} form`} onClose={onClose}>
+    {asTester && <div className="banner warn">Demo test: you are filling this rating on behalf of <b>{r.relation === 'self' ? pos.holder_name : byId(db.positions, r.rater_position_id)?.holder_name}</b>. This works only in Demo and never touches Live data.</div>}
     <p className="note">You rate as <b>{REL_NAME[r.relation as Relation]}</b>. 1 Poor · 2 Below expectations · 3 Meets expectations · 4 Exceeds expectations · 5 Outstanding.</p>
     {form.categories.map(c => <div key={c.code} className="card" style={{ marginBottom: 10 }}>
       <h4>{c.code}. {c.name} <span className="mini">· {c.weight} points</span></h4>
