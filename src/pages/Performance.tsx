@@ -4,6 +4,7 @@ import { useData, byId, ROLE_NAME, type DB, type Row } from '../lib/data';
 import { orgScore, orgScoreOwn, personResult, bandOf, pct, fmt, resultRule, objScore, objState, krsOf, krState, delivScore, subtreeIds, periodLabel, MONTHS, curMonth, workStats, weekStart, ymd, type Period } from '../lib/calc';
 import { Page, Cmd, Ring, Bar, Pill, Empty, Drawer, PeriodPicker, usePeriod, LineChart, StatusStack, StatePill , ViewTabs } from '../lib/ui';
 import { statusCounts, KrDrawer } from './Goals';
+import { useBehaviour, behFor, finalScore } from '../lib/behaviour';
 
 const PERF_HELP = (db: DB) => { const w: Record<string, number> = Object.fromEntries(['unit', 'department', 'division', 'employee'].map(l => [l, resultRule(db, l).share])); return <>
   <h3>Organisation first</h3><p>Every unit, department and division gets a score: the average of its own objectives, each scored against the <b>target for the period you choose</b> (month, quarter, half or year — not the annual total). A level with no objectives of its own takes the score of the level above.</p>
@@ -11,7 +12,8 @@ const PERF_HELP = (db: DB) => { const w: Record<string, number> = Object.fromEnt
   <ul><li>Organisation share: unit head {w.unit}% of the unit's score · department head {w.department}% of the department's · division head {w.division}% of the division's. Team members: {w.employee ? w.employee + '% of their department or division' : 'their own work only'}. Change these in Studio → Configuration → Scoring.</li>
     <li>Personal part: deliverables due in the period, weighted, counted when accepted (quality rating adjusts the credit). Leaders with no deliverables are measured on the key results they own.</li>
     <li>Monthly view: mostly deliverables — they are planned and accepted month by month.</li></ul>
-  <h3>Bands and HR</h3><p>Achieved ≥100% · Well performed 75–99% · Partially achieved 40–74% · Under performed below 40%. Shown out of 100% here, sent to HR out of {db.settings.hr_scale?.max ?? 70}%.</p></>; };
+  <h3>Bands and HR</h3><p>Achieved ≥100% · Well performed 75–99% · Partially achieved 40–74% · Under performed below 40%. Shown out of 100% here, sent to HR out of {db.settings.hr_scale?.max ?? 70}%.</p>
+  <h3>Final score out of 100</h3><p>Twice a year the OKR result (out of {db.settings.hr_scale?.max ?? 70}) is added to the behavioural 360-degree evaluation (out of {db.settings.behavior_scale?.max ?? 30}). Choose <b>Half</b> (or Year) in the period picker to see it; the band is then taken on the total.</p></>; };
 const LVL: Record<string, string> = { unit: 'Unit', department: 'Department', division: 'Division', group: 'Group' };
 
 function OrgDrawer({ id, p, onClose, onPerson }: { id: string; p: Period; onClose: () => void; onPerson: (pos: Row) => void }) {
@@ -89,26 +91,32 @@ export function PerfOrg() {
 
 export function PerfPeople({ mine }: { mine?: boolean }) {
   const { db, unit, me, line } = useData(); const [q, setQ] = useState(''); const [p, setP] = usePeriod(); const [pick, setPick] = useState<Row | null>(null); const [org, setOrg] = useState('');
+  const B = useBehaviour(); const half = p.t === 'H' || p.t === 'Y';
   if (!db || !unit || !me) return null;
   if (mine) { const r = personResult(db, me, p); const o = byId(db.org_units, me.org_unit_id);
     return <Page title="My performance" desc="Your result: your organisation's score plus your own deliverables, for the period you choose." help={PERF_HELP(db)}>
       <Cmd right={<PeriodPicker value={p} onChange={setP} />} />
       <div className="kpis"><div className="tile"><div className="tv">{pct(r.R)}</div><div className="tl">My result · {periodLabel(p)}</div><div className="ts">{bandOf(r.R, db)} · to HR {r.hr == null ? '—' : fmt(r.hr, 1) + '%'}</div></div>
         <div className="tile"><div className="tv">{pct(r.org)}</div><div className="tl">{o?.name} × {Math.round(r.s * 100)}%</div></div><div className="tile"><div className="tv">{pct(r.personal)}</div><div className="tl">My part × {Math.round((1 - r.s) * 100)}%</div><div className="ts">{r.basis}</div></div></div>
+      {half ? (() => { const fs = finalScore(db, r.R, behFor(B.rounds, B.results, me.id, p)); return <div className="kpis"><div className="tile"><div className="tv">{fs.okr == null ? '—' : fmt(fs.okr, 1)}</div><div className="tl">OKR result /{fs.okrMax}</div></div>
+        <div className="tile"><div className="tv">{fs.beh == null ? '—' : fmt(fs.beh, 1)}</div><div className="tl">Behavioural /{fs.behMax}</div><div className="ts">{fs.beh == null ? 'shown once the evaluation round is closed' : '360-degree evaluation'}</div></div>
+        <div className="tile good"><div className="tv">{fs.total == null ? '—' : fmt(fs.total, 1)}</div><div className="tl">Final score /{fs.outOf}</div><div className="ts">{fs.total == null ? '' : fs.band}</div></div></div>; })()
+        : <p className="note">Behavioural evaluation is done twice a year — choose <b>Half</b> above to see your final score out of 100.</p>}
       <button className="btn" onClick={() => setPick(me)}>See the details</button> <Link to="/deliverables">My deliverables →</Link>
       {pick && <PersonDrawer pos={pick} p={p} onClose={() => setPick(null)} />}</Page>; }
   const ids = org ? subtreeIds(db, org) : null;
   const list: Row[] = db.positions.filter(x => x.unit_id === unit && x.holder_name && (!ids || ids.has(x.org_unit_id)) && (!line || line.people.has(x.id))).filter(x => !q || (x.holder_name || '').toLowerCase().includes(q.toLowerCase()) || x.title.toLowerCase().includes(q.toLowerCase()));
-  const rows = list.map(x => ({ x, r: personResult(db, x, p) })).sort((a, b) => (b.r.s - a.r.s) || ((b.r.R ?? -1) - (a.r.R ?? -1)));
+  const rows = list.map(x => { const r = personResult(db, x, p); return { x, r, fs: finalScore(db, r.R, half ? behFor(B.rounds, B.results, x.id, p) : null) }; }).sort((a, b) => (b.r.s - a.r.s) || ((b.r.R ?? -1) - (a.r.R ?? -1)));
   const orgs = Array.from(subtreeIds(db, unit)).map(id => byId(db.org_units, id)!).filter(u => u.kind !== 'unit' && (!line || line.orgs.has(u.id)));
-  const bands = ['Achieved', 'Well performed', 'Partially achieved', 'Under performed'].map(b => ({ label: b, n: rows.filter(r => bandOf(r.r.R, db) === b).length, tone: b === 'Achieved' || b === 'Well performed' ? 'good' : b === 'Partially achieved' ? 'warn' : 'bad' }));
+  const bands = ['Achieved', 'Well performed', 'Partially achieved', 'Under performed'].map(b => ({ label: b, n: rows.filter(r => r.fs.band === b).length, tone: b === 'Achieved' || b === 'Well performed' ? 'good' : b === 'Partially achieved' ? 'warn' : 'bad' }));
   return <Page title="People" desc="Each person's result for the period — click a person for deliverables, key results and trend." help={PERF_HELP(db)}>
     <ViewTabs items={[['/insights/people', 'Results', 'Each person’s result and band for the period'], ['/insights/people-work', 'Workload', 'Who is doing what: objectives, deliverables and this week’s activities per person']]} />
     <Cmd right={<><select value={org} onChange={e => setOrg(e.target.value)} aria-label="Department"><option value="">{line ? byId(db.org_units, me.org_unit_id)?.name + ' and below' : 'Whole unit'}</option>{orgs.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select><input type="text" placeholder="Find a person" value={q} onChange={e => setQ(e.target.value)} /><PeriodPicker value={p} onChange={setP} /></>} />
     <div className="card" style={{ marginBottom: 12 }}><h4>Bands · {periodLabel(p)}</h4><StatusStack counts={bands} /></div>
-    {!rows.length ? <Empty>No people here.</Empty> : <div className="tw"><table className="t"><thead><tr><th>Person</th><th>Organisation</th><th data-tip="Which organisation's score counts for this person (the one they lead, or the one they sit in) and how much it weighs.">Organisation part</th><th className="n">Score</th><th className="n">Personal</th><th>Result</th><th>Band</th><th className="n">To HR</th></tr></thead><tbody>
-      {rows.map(({ x, r }) => <tr key={x.id} className="click" onClick={() => setPick(x)}><td><b>{x.holder_name}</b><div className="note">{x.title} · {ROLE_NAME[x.role as keyof typeof ROLE_NAME]}</div></td><td>{byId(db.org_units, x.org_unit_id)?.name}</td><td className="mini">{r.orgLabel}<div>weight {Math.round(r.s * 100)}%</div></td>
-        <td className="n">{pct(r.org)}</td><td className="n" title={r.basis}>{pct(r.personal)}</td><td><Bar p={r.R} /> {pct(r.R)}</td><td><Pill tone={r.R == null ? 'none' : r.R >= .75 ? 'good' : r.R >= .4 ? 'warn' : 'bad'}>{bandOf(r.R, db)}</Pill></td><td className="n">{r.hr == null ? '—' : fmt(r.hr, 1) + '%'}</td></tr>)}
+    {!half && <p className="note">Choose <b>Half</b> or <b>Year</b> to add the behavioural evaluation and see the final score out of {(Number(db.settings.hr_scale?.max ?? 70) + Number(db.settings.behavior_scale?.max ?? 30))}.</p>}
+    {!rows.length ? <Empty>No people here.</Empty> : <div className="tw"><table className="t"><thead><tr><th>Person</th><th>Organisation</th><th data-tip="Which organisation's score counts for this person (the one they lead, or the one they sit in) and how much it weighs.">Organisation part</th><th className="n">Score</th><th className="n">Personal</th><th>Result</th><th>Band</th><th className="n">To HR</th>{half && <><th className="n" data-tip="360-degree behavioural evaluation for the half year">Behavioural</th><th className="n" data-tip="OKR to HR + behavioural">Total</th></>}</tr></thead><tbody>
+      {rows.map(({ x, r, fs }) => <tr key={x.id} className="click" onClick={() => setPick(x)}><td><b>{x.holder_name}</b><div className="note">{x.title} · {ROLE_NAME[x.role as keyof typeof ROLE_NAME]}</div></td><td>{byId(db.org_units, x.org_unit_id)?.name}</td><td className="mini">{r.orgLabel}<div>weight {Math.round(r.s * 100)}%</div></td>
+        <td className="n">{pct(r.org)}</td><td className="n" title={r.basis}>{pct(r.personal)}</td><td><Bar p={r.R} /> {pct(r.R)}</td><td><Pill tone={fs.ratio == null ? 'none' : fs.ratio >= .75 ? 'good' : fs.ratio >= .4 ? 'warn' : 'bad'}>{fs.band}</Pill></td><td className="n">{r.hr == null ? '—' : fmt(r.hr, 1) + '%'}</td>{half && <><td className="n">{fs.beh == null ? '—' : fmt(fs.beh, 1)}</td><td className="n"><b>{fs.total == null ? '—' : fmt(fs.total, 1)}</b></td></>}</tr>)}
     </tbody></table></div>}
     {pick && <PersonDrawer pos={pick} p={p} onClose={() => setPick(null)} />}
   </Page>;

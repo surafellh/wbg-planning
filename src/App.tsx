@@ -27,6 +27,8 @@ import { RescopeEditor, ResourcesMonthly, Portfolio, Backup, ErpReplan } from '.
 import { Search } from './lib/search';
 import { Overview, Alignment, WhoDoesWhat } from './pages/insights/Insights';
 import { Monitor, StrategyBuilder, Scorecards, Framework, Audit } from './pages/studio/Studio';
+import { EvaluationsPage } from './pages/work/Evaluations';
+import { BehaviourStudio } from './pages/studio/Behaviour';
 
 type Win = 'work' | 'insights' | 'studio';
 type Item = { to: string; label: string; icon: string; badge?: number };
@@ -49,7 +51,7 @@ function useNavItems(win: Win): { label?: string; items: Item[] }[] {
       const inbox = db.objectives.filter(o => o.status === 'Submitted' && ids.has(o.owner_position_id)).length + db.deliverables.filter(d => d.status === 'done' && ids.has(d.owner_position_id)).length + db.week_reviews.filter(r => ids.has(r.position_id) && r.submitted_at && !r.feedback_at).length + db.scorecards.filter(s => ids.has(s.position_id) && s.status === 'Discuss').length;
       const unread = db.messages.filter(m => m.to_user === me.user_id && !m.read_at).length;
       const items: Item[] = [{ to: '/today', label: 'Today', icon: I.today }, ...[{ k: 'strategy', to: '/strategy', label: 'How we cascade', icon: I.align }, { k: 'plan', to: '/plan', label: 'Plan', icon: I.plan }, { k: 'record', to: '/record', label: 'Record', icon: I.deliv }, { k: 'activities', to: '/activities', label: 'Activity progress', icon: I.perf },
-        { k: 'inbox', to: '/inbox', label: 'Inbox', icon: I.inbox, badge: (lead ? inbox : 0) + unread }, { k: 'me', to: '/me', label: 'My performance', icon: I.me }].filter(x => W.work(x.k))];
+        { k: 'inbox', to: '/inbox', label: 'Inbox', icon: I.inbox, badge: (lead ? inbox : 0) + unread }, { k: 'evaluations', to: '/evaluations', label: 'Evaluations', icon: I.people }, { k: 'me', to: '/me', label: 'My performance', icon: I.me }].filter(x => W.work(x.k))];
       return [{ items }];
     }
     if (win === 'insights' && !W.fullInsights) return [{ items: [{ to: '/insights/me', label: 'My insights', icon: I.overview }, { to: '/insights/plan', label: 'Strategic plan', icon: I.strategy }] }];
@@ -59,7 +61,7 @@ function useNavItems(win: Win): { label?: string; items: Item[] }[] {
     const f = (xs: (Item & { k: string })[]) => xs.filter(x => W.item(x.k));
     const g: { label?: string; items: Item[] }[] = [{ items: f([{ k: 'monitor', to: '/studio/monitor', label: 'Process monitor', icon: I.monitor }]) },
       { label: 'Plan', items: f([{ k: 'strategy', to: '/studio/strategy', label: 'Strategy builder', icon: I.strategy }, { k: 'strategy', to: '/studio/pillars', label: 'Pillar contribution', icon: I.strategy }, { k: 'okr', to: '/studio/okr', label: `${t('objective')} planner`, icon: I.goals }, { k: 'okr', to: '/studio/activities', label: 'Activity plan', icon: I.plan }, { k: 'targets', to: '/studio/targets', label: 'Targets & progress', icon: I.plan }, { k: 'revenue', to: '/studio/revenue', label: 'Revenue plan', icon: I.money }, { k: 'budget', to: '/studio/budget', label: 'Budget', icon: I.money }, { k: 'resources', to: '/studio/resources', label: 'Resources & payments', icon: I.res }, { k: 'rescope', to: '/studio/rescope', label: 'Rescope & change requests', icon: I.plan }, { k: 'calendar', to: '/studio/calendar', label: 'Planning calendar', icon: I.week }]) },
-      { label: 'Performance', items: f([{ k: 'scorecards', to: '/studio/scorecards', label: 'Scorecards', icon: I.card }, { k: 'projects', to: '/studio/projects', label: 'Project portfolio', icon: I.plan }, ...(moduleOn(db, 'erp_replan') ? [{ k: 'replan', to: '/studio/replan', label: 'ERP OKR replan', icon: I.goals }] : [])]) }];
+      { label: 'Performance', items: f([{ k: 'scorecards', to: '/studio/scorecards', label: 'Scorecards', icon: I.card }, { k: 'behaviour', to: '/studio/behaviour', label: 'Behavioural evaluation', icon: I.people }, { k: 'projects', to: '/studio/projects', label: 'Project portfolio', icon: I.plan }, ...(moduleOn(db, 'erp_replan') ? [{ k: 'replan', to: '/studio/replan', label: 'ERP OKR replan', icon: I.goals }] : [])]) }];
     if (W.studioAdmin) g.push({ label: 'System', items: [{ to: '/studio/framework', label: 'Configuration', icon: I.cog }, { to: '/studio/people', label: 'People & access', icon: I.people }, { to: '/studio/import', label: 'Data import', icon: I.res }, { to: '/studio/backup', label: 'Backup & restore', icon: I.res }, { to: '/studio/audit', label: 'Audit log & undo', icon: I.audit }] });
     return g.filter(x => x.items.length);
   }, [db, me, role, can, t, win, W]);
@@ -136,6 +138,7 @@ function Shell() {
         <Route path="/goals/new" element={<NewObjective />} />
         <Route path="/deliverables" element={<Navigate to="/plan?tab=deliverables" replace />} />
         <Route path="/inbox" element={ok(W.work('inbox'), <InboxPage />)} />
+        <Route path="/evaluations" element={ok(W.work('evaluations'), <EvaluationsPage />)} />
         <Route path="/me" element={<Me />} />
         {/* Insights window */}
         <Route path="/insights" element={<Navigate to={W.fullInsights ? '/insights/overview' : '/insights/me'} replace />} />
@@ -167,6 +170,7 @@ function Shell() {
         <Route path="/studio/projects" element={ok(W.item('projects'), <Portfolio edit />)} />
         <Route path="/studio/calendar" element={S('calendar', <PlanCalendar />)} />
         <Route path="/studio/scorecards" element={S('scorecards', <Scorecards />)} />
+        <Route path="/studio/behaviour" element={S('behaviour', <BehaviourStudio />)} />
         <Route path="/studio/framework" element={ok(W.studioAdmin, <Framework />)} />
         <Route path="/studio/people" element={ok(W.studioAdmin, <SettingsPeople />)} />
         <Route path="/studio/import" element={ok(W.studioAdmin, <SettingsImport />)} />

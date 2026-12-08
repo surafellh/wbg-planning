@@ -22,6 +22,7 @@ npm run dev
 - `src/pages/` — Home, Work, Goals, Plan (OKR plan, revenue plan — quantity × price for product units, projects and billing milestones for project units such as Niyat — budget, resources, rescope), Performance, Reports, Settings
 - `supabase/migrations/` — schema, access rules, import function (applied in order)
 - `scripts/build_bundle.py` — builds the pilot import file from the ERP Corporate Planning dataset, the strategy documents and the unit annual plan workbooks (the file itself is not committed)
+- `src/lib/behaviour.ts`, `src/pages/work/Evaluations.tsx`, `src/pages/studio/Behaviour.tsx` — behavioural (360-degree) evaluation twice a year: forms, rater suggestions, scoring (/30); final score = OKR (/70) + behavioural (/30)
 - `scripts/smoke.cjs` — visits every page as several roles against a mocked backend
 
 ## Access
