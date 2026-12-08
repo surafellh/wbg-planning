@@ -124,6 +124,7 @@ export function monthlyValues(db: DB, k: Row): (number | null)[] {
 export function krTarget(db: DB, k: Row, p: Period): number | null {
   const ms = periodMonths(p), a = aggOf(k);
   if (k.measure === 'activities') return krActivityFigures(db, k, ms).plan;
+  if (k.measure === 'rollup') { const v = krSources(db, k).map(x => krTarget(db, x, p)).filter(x => x != null) as number[]; return v.length ? rollSum(k) ? sum(v) : sum(v) / v.length : null; }
   if (k.measure === 'plan') { const l = db.kr_plan_links.find(x => x.kr_id === k.id); const u = unitOfObjective(db, k.objective_id); return l && u ? planBy(db, u, l.section, ms, l.line_groups, false, l.metric) : null; }
   const mt = db.kr_month_targets.filter(t => t.kr_id === k.id);
   if (k.target_mode === 'monthly' && mt.length) { const v = ms.map(m => { const t = mt.find(x => x.month === m); return t ? Number(t.target) : null; }); return agg(v, a); }
@@ -142,6 +143,7 @@ export function krTarget(db: DB, k: Row, p: Period): number | null {
 /** Actual for a period (null when nothing has been recorded yet). */
 export function krActual(db: DB, k: Row, p: Period): number | null {
   const ms = periodMonths(p), a = aggOf(k);
+  if (k.measure === 'rollup') { const v = krSources(db, k).map(x => krActual(db, x, p)).filter(x => x != null) as number[]; return v.length ? rollSum(k) ? sum(v) : sum(v) / v.length : null; }
   if (k.measure === 'activities') { const cm = curMonth(); const done = ms.filter(m => m <= cm); return done.length ? krActivityFigures(db, k, done).actual : null; }
   if (k.measure === 'plan') { const l = db.kr_plan_links.find(x => x.kr_id === k.id); const u = unitOfObjective(db, k.objective_id); return l && u ? actualBy(db, u, l.section, ms, l.line_groups, l.metric) : null; }
   const mv = monthlyValues(db, k);
@@ -159,6 +161,23 @@ function ratioFor(k: Row, act: number | null, tgt: number | null): number | null
   if (a !== 'sum' && b != null && b !== tgt) return Math.max(0, (act - b) / (tgt - b));
   return tgt > 0 ? Math.max(0, act / tgt) : act > 0 ? 1 : 0;
 }
+/** Key results a combined (organisation) key result draws from: people's key results inside the same organisation.
+ *  People left out of OKR measurement are skipped. */
+export function krSources(db: DB, k: Row): Row[] {
+  const ck = `ks${k.id}`; if (db.cache.has(ck)) return db.cache.get(ck);
+  const ix = indexes(db); const out: Row[] = [];
+  for (const id of (k.rollup_of || []) as string[]) { const s = ix.kr.get(id); if (!s || (s.state || 'active') !== 'active') continue;
+    if (ix.pos.get(s.owner_position_id)?.okr_excluded) continue; if (ix.obj.get(s.objective_id)?.status === 'Archived') continue; out.push(s); }
+  db.cache.set(ck, out); return out;
+}
+/** id lookups built once per data load */
+export function indexes(db: DB): { kr: Map<string, Row>; obj: Map<string, Row>; pos: Map<string, Row>; actsByKr: Map<string, Row[]> } {
+  if (db.cache.has('ix')) return db.cache.get('ix');
+  const actsByKr = new Map<string, Row[]>(); db.activity_plan_lines.forEach(a => { if (a.key_result_id && a.erp_activity_id != null) (actsByKr.get(a.key_result_id) || actsByKr.set(a.key_result_id, []).get(a.key_result_id)!).push(a); });
+  const r = { kr: new Map(db.key_results.map(x => [x.id, x])), obj: new Map(db.objectives.map(x => [x.id, x])), pos: new Map(db.positions.map(x => [x.id, x])), actsByKr };
+  db.cache.set('ix', r); return r;
+}
+const rollSum = (k: Row) => (k.rollup_method || 'average') === 'sum';
 export type KrState = { target: number | null; actual: number | null; progress: number | null; ratio: number | null; expected: number; label: string; tone: 'good' | 'warn' | 'bad' | 'none'; toDate: boolean };
 /** Progress, pace and status of a key result for a period. */
 export function krState(db: DB, k: Row, p: Period = currentPeriod('Q'), depth = 0): KrState {
@@ -174,6 +193,13 @@ export function krState(db: DB, k: Row, p: Period = currentPeriod('Q'), depth = 
     const due = p.full ? ds : ds.filter(d => d.month <= cm);
     target = sum(ds.map(d => Number(d.weight) || 1)); actual = sum(ds.filter(d => isAccepted(db, d)).map(d => Number(d.weight) || 1));
     progress = due.length ? weighted(due.map(d => [Number(d.weight) || 1, isAccepted(db, d) ? 1 : 0])) : null; toDate = true;
+  } else if (k.measure === 'rollup') {
+    // sum: the shares people took of one target are added up (actual total ÷ target total); average: the average progress
+    const src = depth < 8 ? krSources(db, k) : []; const ss = src.map(x => krState(db, x, p, depth + 1)); toDate = ss.length > 0 && ss.every(x => x.toDate);
+    if (rollSum(k) && ss.length && ss.every(x => x.target != null)) {
+      target = sum(ss.map(x => x.target!)); actual = ss.some(x => x.actual != null) ? sum(ss.map(x => x.actual ?? 0)) : null; progress = ratioFor(k, actual, target);
+    } else { progress = dueWeighted(db, ss.map(x => [1, x.progress] as [number, number | null]), p); const ts = ss.filter(x => x.target != null), as = ss.filter(x => x.actual != null);
+      if (!rollSum(k)) { target = ts.length ? sum(ts.map(x => x.target!)) / ts.length : null; actual = as.length ? sum(as.map(x => x.actual!)) / as.length : null; } }
   } else if (k.measure === 'activities') {
     // the key result's result is the achievement of its activities, for the months of the period that have passed
     const cm = curMonth(); const done = ms.filter(m => m <= cm); const f = krActivityFigures(db, k, done.length ? done : ms);
@@ -471,7 +497,7 @@ export function activityIn(a: Row, months: number[]): { plan: number | null; act
 /** Operating-plan activities that measure a key result (people left out of OKR measurement are skipped). */
 export function krActivities(db: DB, k: Row): Row[] {
   const ck = `ka${k.id}`; if (db.cache.has(ck)) return db.cache.get(ck);
-  const r = db.activity_plan_lines.filter(a => a.key_result_id === k.id && a.erp_activity_id != null && !db.positions.find(x => x.id === a.owner_position_id)?.okr_excluded);
+  const ix = indexes(db); const r = (ix.actsByKr.get(k.id) || []).filter(a => !ix.pos.get(a.owner_position_id)?.okr_excluded);
   db.cache.set(ck, r); return r;
 }
 /** Plan and actual of a key result measured by activities, over a set of months: the activity's own figures when there is one,
