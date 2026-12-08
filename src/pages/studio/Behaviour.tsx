@@ -72,7 +72,7 @@ function RoundsTab({ B, rounds, onPick }: { B: B; rounds: Row[]; onPick: (id: st
   }
   async function fillDemo(r: Row) {
     if (SPACE !== 'demo') return;
-    if (!confirm(`Demo only: fill every rating not yet submitted in ${roundLabel(r)} with sample scores, then close the round and calculate results?`)) return;
+    if (!confirm(`Demo only: assign any missing raters, fill every rating not yet submitted in ${roundLabel(r)} with sample scores, then calculate results and close the round?`)) return;
     await run(async () => {
       const a = await autoAssign(db!, r, B.raters); if (a.error) return a.error.message;
       const { data: all, error: e1 } = await sb.from('behavior_raters').select('*').eq('round_id', r.id); if (e1) return e1.message;
@@ -95,7 +95,7 @@ function RoundsTab({ B, rounds, onPick }: { B: B; rounds: Row[]; onPick: (id: st
             {r.status !== 'Closed' && <button className="btn sm" disabled={busy} title="Add the supervisor, peers, subordinates and self for everyone in all units (keeps what is already set)" onClick={() => run(async () => { const a = await autoAssign(db!, r, B.raters); if (a.error) return a.error.message; toast(assignedMsg(a)); return null; })}>Assign raters</button>}
             {r.status !== 'Open' && <button className="btn sm pri" disabled={busy} onClick={() => setStatus(r, 'Open')}>{r.status === 'Closed' ? 'Reopen' : 'Open'}</button>}
             {r.status === 'Open' && <button className="btn sm pri" disabled={busy} onClick={() => setStatus(r, 'Closed')}>Close & calculate</button>}
-            {SPACE === 'demo' && r.status !== 'Closed' && <button className="btn sm" disabled={busy} title="Demo only: give every rating not yet submitted a realistic sample score, then close the round and calculate" onClick={() => fillDemo(r)}>Fill sample ratings & close</button>}
+            {SPACE === 'demo' && <button className="btn sm" disabled={busy} title="Demo only: assign any missing raters, give every rating not yet submitted a realistic sample score, then (re)calculate and close" onClick={() => fillDemo(r)}>{r.status === 'Closed' ? 'Fill missing & recalculate' : 'Fill sample ratings & close'}</button>}
             {r.status === 'Draft' && sub === 0 && <button className="btn sm danger" disabled={busy} onClick={() => { if (confirm(`Delete ${roundLabel(r)} and its ${rs.length} rater assignments? No rating has been submitted.`)) run(async () => (await sb.from('behavior_rounds').delete().eq('id', r.id)).error?.message || null); }}>Delete</button>}
           </div></td></tr>; })}
     </tbody></table></div>}
