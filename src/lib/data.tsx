@@ -125,10 +125,11 @@ export const STUDIO_ITEMS: Record<string, string[]> = {
   resources: ['super_admin', 'group_strategy', 'planning_head', 'unit_head', 'finance'], rescope: ['super_admin', 'group_strategy', 'planning_head', 'unit_head', 'finance'],
   calendar: ['super_admin', 'group_strategy', 'planning_head', 'unit_head', 'finance', 'dept_head', 'div_head'], scorecards: ['super_admin', 'group_strategy', 'planning_head', 'unit_head', 'dept_head', 'div_head'],
   projects: ['super_admin', 'group_strategy'],
+  behaviour: ['super_admin', 'group_strategy'],
   replan: ['super_admin', 'group_strategy', 'unit_head', 'planning_head'],
 };
-export const STUDIO_LABELS: Record<string, string> = { monitor: 'Process monitor', strategy: 'Strategy builder', okr: 'Objective planner', targets: 'Targets & progress', revenue: 'Revenue plan', budget: 'Budget', resources: 'Resources', rescope: 'Rescope & versions', calendar: 'Planning calendar', scorecards: 'Scorecards', projects: 'Project portfolio', replan: 'ERP OKR replan' };
-export const WORK_PAGES: Record<string, string> = { strategy: 'How we cascade', plan: 'Plan', record: 'Record', inbox: 'Inbox', me: 'My performance' };
+export const STUDIO_LABELS: Record<string, string> = { monitor: 'Process monitor', strategy: 'Strategy builder', okr: 'Objective planner', targets: 'Targets & progress', revenue: 'Revenue plan', budget: 'Budget', resources: 'Resources', rescope: 'Rescope & versions', calendar: 'Planning calendar', scorecards: 'Scorecards', projects: 'Project portfolio', replan: 'ERP OKR replan', behaviour: 'Behavioural evaluation' };
+export const WORK_PAGES: Record<string, string> = { strategy: 'How we cascade', plan: 'Plan', record: 'Record', inbox: 'Inbox', evaluations: 'Evaluations', me: 'My performance' };
 /** Optional modules (Studio → Configuration → Modules). */
 export function moduleOn(db: DB | null, k: string) { const m = db?.settings.modules || {}; return m[k]?.enabled !== false; }
 /** Which windows a role can open (configurable in Studio → Framework & rules). */
