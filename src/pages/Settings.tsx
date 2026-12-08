@@ -1,5 +1,6 @@
 import { readErpExport, type ErpImport } from '../lib/erpImport';
 import { resultRule } from '../lib/calc';
+import { TransferModal } from './studio/Transfer';
 import { useState } from 'react';
 import { useData, useSave, byId, ROLE_NAME, CAPS, type Row } from '../lib/data';
 import { sb, SPACE } from '../lib/supabase';
@@ -76,7 +77,7 @@ function TempPassword({ pos, onClose }: { pos: Row; onClose: () => void }) {
 }
 
 export function SettingsPeople() {
-  const { db, units, can } = useData(); const save = useSave(); const [q, setQ] = useState(''); const [u, setU] = useState(''); const [ed, setEd] = useState<Row | null>(null); const [tp, setTp] = useState<Row | null>(null); const [arch, setArch] = useState(false);
+  const { db, units, can } = useData(); const save = useSave(); const [q, setQ] = useState(''); const [u, setU] = useState(''); const [ed, setEd] = useState<Row | null>(null); const [tp, setTp] = useState<Row | null>(null); const [arch, setArch] = useState(false); const [xp, setXp] = useState<Row | null>(null);
   if (!db) return null;
   const all = db.positions_all || db.positions; const nArch = all.filter(p => p.status === 'Archived').length;
   const archive = (p: Row, on: boolean) => { if (on && !confirm(`Archive ${p.holder_name || p.title}? Their sign-in is unlinked and their objectives, key results and activities leave every list and score. You can restore them later.`)) return; save(() => sb.rpc('archive_position', { pid: p.id, archive: on }), ['positions', 'objectives'], on ? 'Archived' : 'Restored'); };
@@ -89,9 +90,10 @@ export function SettingsPeople() {
       <button className="btn pri" onClick={() => setEd({ unit_id: units[0]?.id, org_unit_id: units[0]?.id, role: 'employee', level: 'employee', status: 'Filled' })}>+ Position</button></div>
     <div className="tw"><table className="t"><thead><tr><th>Position</th><th>Holder</th><th>Organisation</th><th>Role</th><th>Email</th><th>Sign-in</th><th /></tr></thead><tbody>
       {list.slice(0, 400).map(p => <tr key={p.id}><td>{p.title}</td><td>{p.holder_name || <span className="note">Vacant</span>}</td><td>{byId(db.org_units, p.org_unit_id)?.name}</td><td>{ROLE_NAME[p.role as keyof typeof ROLE_NAME]}</td><td>{p.email || ''}</td>
-        <td>{p.user_id ? <Pill tone="good">linked</Pill> : p.email ? <Pill tone="warn">waiting</Pill> : ''}</td><td><div className="row" style={{ gap: 4, justifyContent: 'flex-end' }}>{p.email && p.holder_name && can('approve') && <button className="btn sm" onClick={() => setTp(p)} data-tip="Set a temporary password for someone who cannot sign in">Sign-in help</button>}{p.status !== 'Archived' && <button className="btn sm" onClick={() => setEd(p)}>Edit</button>}{can('managePeople') && (p.status === 'Archived' ? <button className="btn sm" onClick={() => archive(p, false)}>Restore</button> : p.holder_name && <button className="btn sm" onClick={() => archive(p, true)} data-tip="The person has left: hide them, their objectives and activities">Archive</button>)}</div></td></tr>)}
+        <td>{p.user_id ? <Pill tone="good">linked</Pill> : p.email ? <Pill tone="warn">waiting</Pill> : ''}</td><td><div className="row" style={{ gap: 4, justifyContent: 'flex-end' }}>{p.email && p.holder_name && can('approve') && <button className="btn sm" onClick={() => setTp(p)} data-tip="Set a temporary password for someone who cannot sign in">Sign-in help</button>}{p.status !== 'Archived' && <button className="btn sm" onClick={() => setEd(p)}>Edit</button>}{can('managePeople') && p.holder_name && db.objectives.some(o => o.owner_position_id === p.id && (o.status !== 'Archived' || o.archived_with_position)) && <button className="btn sm" onClick={() => setXp(p)} data-tip="Give this person's objectives, key results and activities to someone else">Transfer work</button>}{can('managePeople') && (p.status === 'Archived' ? <button className="btn sm" onClick={() => archive(p, false)}>Restore</button> : p.holder_name && <button className="btn sm" onClick={() => archive(p, true)} data-tip="The person has left: hide them, their objectives and activities">Archive</button>)}</div></td></tr>)}
     </tbody></table></div>
     {tp && <TempPassword pos={tp} onClose={() => setTp(null)} />}
+    {xp && <TransferModal kind="person" item={xp} onClose={() => setXp(null)} />}
     {ed && <Modal title={ed.id ? 'Edit position' : 'New position'} onClose={() => setEd(null)}>
       <div className="g2"><label className="f">Position title<input type="text" value={ed.title || ''} onChange={e => setEd({ ...ed, title: e.target.value })} /></label><label className="f">Holder<input type="text" value={ed.holder_name || ''} onChange={e => setEd({ ...ed, holder_name: e.target.value })} /></label></div>
       <div className="g2"><label className="f">Organisation<select value={ed.org_unit_id} onChange={e => { const o = byId(db.org_units, e.target.value); setEd({ ...ed, org_unit_id: e.target.value, unit_id: o?.unit_id || o?.id }); }}>{db.org_units.filter(o => o.kind !== 'group').map(o => <option key={o.id} value={o.id}>{(o.kind === 'unit' ? '' : (byId(db.org_units, o.unit_id)?.name || '') + ' / ') + o.name}</option>)}</select></label>
