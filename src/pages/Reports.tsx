@@ -68,8 +68,9 @@ function OrgReport({ db, us, p }: { db: DB; us: string[]; p: Period }) {
 
 /** Everyone in scope with their result: organisation part, personal part, band and HR score. */
 function PeopleTable({ db, us, p }: { db: DB; us: string[]; p: Period }) {
-  const [q, setQ] = useState(''); const [band, setBand] = useState(''); const [org, setOrg] = useState(''); const B = useBehaviour(); const half = p.t === 'H' || p.t === 'Y';
-  const all = us.flatMap(u => db.positions.filter(x => x.unit_id === u && x.holder_name)).map(x => { const r = personResult(db, x, p); const fs = finalScore(db, r.R, half ? behFor(B.rounds, B.results, x.id, p) : null); return { x, r, fs, band: fs.band, d: delivScore(db, new Set([x.id]), p), wk: workStats(db, new Set([x.id]), ymd(weekStart(new Date()))) }; });
+  const { myPositions } = useData();
+  const [q, setQ] = useState(''); const [band, setBand] = useState(''); const [org, setOrg] = useState(''); const B = useBehaviour(); const half = p.t === 'H' || p.t === 'Y'; const live = myPositions.some(x => x.role === 'super_admin' || x.role === 'group_strategy') ? { db, raters: B.raters } : null;
+  const all = us.flatMap(u => db.positions.filter(x => x.unit_id === u && x.holder_name)).map(x => { const r = personResult(db, x, p); const fs = finalScore(db, r.R, half ? behFor(B.rounds, B.results, x.id, p, live) : null); return { x, r, fs, band: fs.band, d: delivScore(db, new Set([x.id]), p), wk: workStats(db, new Set([x.id]), ymd(weekStart(new Date()))) }; });
   const orgs = Array.from(new Set(all.map(a => a.x.org_unit_id))).map(id => byId(db.org_units, id)).filter(Boolean).sort((a, b) => a!.name.localeCompare(b!.name));
   const rows = all.filter(a => (!q || (a.x.holder_name + ' ' + a.x.title).toLowerCase().includes(q.toLowerCase())) && (!band || a.band === band) && (!org || a.x.org_unit_id === org)).sort((a, b) => (b.r.R ?? -1) - (a.r.R ?? -1));
   const hrMax = Number(db.settings.hr_scale?.max ?? 70); const a0 = finalScore(db, null, null);

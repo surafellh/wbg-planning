@@ -105,15 +105,25 @@ export function useBehaviour() {
 }
 
 export const roundLabel = (r: Row) => `${r.fiscal_year} · ${r.half === 1 ? 'H1 (Q1–Q2)' : 'H2 (Q3–Q4)'}`;
-/** The behavioural result that belongs to a period: a half → that half's round; the year → the average of the halves with a result. Months and quarters have none. */
-export function behFor(rounds: Row[], results: Row[], posId: string, p: Period): { total: number; max: number; categories: Record<string, number>; round: Row | null } | null {
+/** The behavioural result that belongs to a period: a half → that half's round; the year → the average of the halves with a result. Months and quarters have none.
+    With `live` (Group admins, who can read every rating): a round that is not closed yet — or closed but not calculated — is scored straight from the
+    ratings submitted so far, and the result is marked provisional. */
+export function behFor(rounds: Row[], results: Row[], posId: string, p: Period, live?: { db: DB; raters: Row[] } | null): { total: number; max: number; categories: Record<string, number>; round: Row | null; provisional: boolean } | null {
   if (p.t !== 'H' && p.t !== 'Y') return null;
   const rs = rounds.filter(r => r.fiscal_year === FY && (p.t === 'Y' || r.half === p.n));
-  const res = rs.map(r => ({ r, x: results.find(x => x.round_id === r.id && x.position_id === posId) })).filter(o => o.x && o.x.total != null);
+  const fromRatings = (r: Row) => {
+    if (!live) return null; const pos = byId(live.db.positions, posId); if (!pos) return null;
+    const sub = live.raters.filter(x => x.round_id === r.id && x.position_id === posId && x.status === 'Submitted'); if (!sub.length) return null;
+    const sc = scorePerson(formsOf(live.db)[formKeyOf(pos)], sub.map(x => ({ relation: x.relation, scores: x.scores }))); if (sc.total == null) return null;
+    return { total: sc.total, max: sc.max, categories: sc.categories, provisional: true };
+  };
+  const res = rs.map(r => { const stored = results.find(x => x.round_id === r.id && x.position_id === posId && x.total != null);
+    const v = r.status !== 'Closed' ? fromRatings(r) : stored ? { total: Number(stored.total), max: Number(stored.max) || 30, categories: stored.categories, provisional: false } : fromRatings(r);
+    return v ? { r, v } : null; }).filter(Boolean) as { r: Row; v: { total: number; max: number; categories: Record<string, number | null>; provisional: boolean } }[];
   if (!res.length) return null;
-  const max = Number(res[0].x!.max) || 30;
-  const total = res.reduce((s, o) => s + Number(o.x!.total) / (Number(o.x!.max) || 30) * max, 0) / res.length;
-  return { total, max, categories: res.length === 1 ? res[0].x!.categories : {}, round: res.length === 1 ? res[0].r : null };
+  const max = res[0].v.max || 30;
+  const total = res.reduce((s, o) => s + o.v.total / (o.v.max || 30) * max, 0) / res.length;
+  return { total, max, categories: res.length === 1 ? res[0].v.categories as Record<string, number> : {}, round: res.length === 1 ? res[0].r : null, provisional: res.some(o => o.v.provisional) };
 }
 /** OKR part (out of 70) + behavioural part (out of 30). Band on the total when there is a behavioural result, otherwise on the OKR result. */
 export function finalScore(db: DB, R: number | null, beh: { total: number; max: number } | null) {
