@@ -332,9 +332,12 @@ export function personResult(db: DB, pos: Row, p: Period = currentPeriod('Q')) {
   }
   if (personal == null) { const d = delivScore(db, new Set([pos.id]), p); personal = d.score; if (d.total) basis = `${d.accepted}/${d.due} due deliverables accepted`; }
   if (personal == null) {
+    // the person's own objectives, each weighted by its share of the person's ERP scorecard (the ERP weights of its key results);
+    // combined organisation key results the person owns as a head are left out: they are the organisation part, not personal work
     const own = db.objectives.filter(o => o.owner_position_id === pos.id && o.level === 'individual' && o.status !== 'Archived');
-    const ks = db.key_results.filter(k => k.owner_position_id === pos.id && (k.state || 'active') === 'active' && !own.some(o => o.id === k.objective_id) && db.objectives.some(o => o.id === k.objective_id && o.status !== 'Archived'));
-    const items: [number, number | null][] = [...own.map(o => [1, objScore(db, o, p)] as [number, number | null]), ...ks.map(k => [Number(k.weight) || 1, krState(db, k, p).progress] as [number, number | null])];
+    const share = (o: Row) => sum(krsOf(db, o.id).map(k => Number(k.erp_weight ?? k.weight) || 0)) || 1;
+    const ks = db.key_results.filter(k => k.owner_position_id === pos.id && (k.state || 'active') === 'active' && k.measure !== 'rollup' && !own.some(o => o.id === k.objective_id) && db.objectives.some(o => o.id === k.objective_id && o.status !== 'Archived'));
+    const items: [number, number | null][] = [...own.map(o => [share(o), objScore(db, o, p)] as [number, number | null]), ...ks.map(k => [Number(k.erp_weight ?? k.weight) || 1, krState(db, k, p).progress] as [number, number | null])];
     if (items.length) { personal = dueWeighted(db, items, p); basis = `${ks.length} key results owned`; }
   }
   if (!basis) basis = 'No personal items yet';
