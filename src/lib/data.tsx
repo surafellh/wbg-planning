@@ -6,7 +6,9 @@ export const TABLES = ['org_units', 'positions', 'profiles', 'app_settings', 'gr
   'projects', 'plan_lines', 'actuals', 'cash_items', 'cash_values', 'activity_plan_lines', 'funds', 'need_priority', 'plan_status', 'rescopes', 'deliverables', 'activities', 'scorecards', 'scorecard_items', 'kpis', 'kpi_values', 'comments', 'notifications', 'position_claims', 'kr_month_targets', 'strategy_statements', 'week_reviews', 'messages', 'pmo_projects', 'cash_actual', 'cash_weekly', 'fund_months', 'need_schedule', 'need_plan', 'pmo_progress', 'project_phases', 'deliverable_files', 'pillar_focus', 'unit_size'] as const;
 const ORDER: Record<string, string> = { app_settings: 'key', cash_values: 'item_id', funds: 'unit_id', need_priority: 'unit_id', plan_status: 'unit_id', kr_targets: 'kr_id', kpi_values: 'kpi_id', kr_plan_links: 'kr_id', kr_month_targets: 'kr_id', strategy_statements: 'unit_id', cash_actual: 'unit_id', cash_weekly: 'unit_id', fund_months: 'unit_id', need_plan: 'unit_id', pmo_progress: 'project_id', project_phases: 'sort', deliverable_files: 'created_at', pillar_focus: 'unit_id', unit_size: 'unit_id' };
 export type Row = Record<string, any>;
-export type DB = { [K in (typeof TABLES)[number]]: Row[] } & { settings: Record<string, any>; cache: Map<string, any>; positions_all: Row[] };
+/** Tables added by later migrations: loaded when present, empty (and listed in db.missing) when the migration is not applied yet. */
+export const OPTIONAL_TABLES = ['ontime_tasks', 'ontime_submissions'] as const;
+export type DB = { [K in (typeof TABLES)[number]]: Row[] } & { [K in (typeof OPTIONAL_TABLES)[number]]: Row[] } & { settings: Record<string, any>; cache: Map<string, any>; positions_all: Row[]; missing: string[] };
 
 export type Role = 'super_admin' | 'group_strategy' | 'executive' | 'unit_head' | 'planning_head' | 'finance' | 'dept_head' | 'div_head' | 'employee' | 'none';
 export const ROLE_NAME: Record<Role, string> = { super_admin: 'System admin', group_strategy: 'Group Strategy', executive: 'Top management', unit_head: 'Unit head', planning_head: 'Planning head', finance: 'Finance', dept_head: 'Department head', div_head: 'Division head', employee: 'Team member', none: 'Not linked' };
@@ -47,14 +49,17 @@ export function DataProvider({ user, children }: { user: any; children: ReactNod
 
   const reload = useCallback(async (tables?: string[]) => {
     try {
-      const list = (tables && tables.length ? tables : TABLES) as string[];
-      const got = await Promise.all(list.map(t => fetchAll(t, ORDER[t] || 'id')));
+      const list = (tables && tables.length ? tables : [...TABLES, ...OPTIONAL_TABLES]) as string[];
+      const opt = (t: string) => (OPTIONAL_TABLES as readonly string[]).includes(t);
+      const missing: string[] = [];
+      const got = await Promise.all(list.map(t => opt(t) ? fetchAll(t, ORDER[t] || 'id').catch(() => { missing.push(t); return [] as Row[]; }) : fetchAll(t, ORDER[t] || 'id')));
       setDb(prev => {
         const next: any = { ...(prev || {}) };
         list.forEach((t, i) => { next[t] = got[i]; });
         // people who have left (archived positions) are kept only for People & access; every other list leaves them out
         if (list.includes('positions')) { next.positions_all = next.positions; next.positions = (next.positions as Row[]).filter(p => p.status !== 'Archived'); }
-        TABLES.forEach(t => { if (!next[t]) next[t] = []; });
+        [...TABLES, ...OPTIONAL_TABLES].forEach(t => { if (!next[t]) next[t] = []; });
+        next.missing = [...((prev?.missing || []) as string[]).filter((t: string) => !list.includes(t)), ...missing];
         next.settings = Object.fromEntries((next.app_settings as Row[]).map(r => [r.key, r.value])); setCalendar(next.settings.calendar);
         next.cache = new Map();
         return next;
@@ -131,7 +136,7 @@ export const STUDIO_ITEMS: Record<string, string[]> = {
   replan: ['super_admin', 'group_strategy', 'unit_head', 'planning_head'],
 };
 export const STUDIO_LABELS: Record<string, string> = { monitor: 'Process monitor', strategy: 'Strategy builder', okr: 'Objective planner', targets: 'Targets & progress', revenue: 'Revenue plan', budget: 'Budget', resources: 'Resources', rescope: 'Rescope & versions', calendar: 'Planning calendar', scorecards: 'Scorecards', projects: 'Project portfolio', replan: 'ERP OKR replan', behaviour: 'Behavioural evaluation' };
-export const WORK_PAGES: Record<string, string> = { strategy: 'How we cascade', plan: 'Plan', record: 'Record', inbox: 'Inbox', evaluations: 'Evaluations', me: 'My performance' };
+export const WORK_PAGES: Record<string, string> = { strategy: 'How we cascade', plan: 'Plan', record: 'Record', inbox: 'Inbox', evaluations: 'Evaluations', ontime: 'On-time tasks', me: 'My performance' };
 /** Optional modules (Studio → Configuration → Modules). */
 export function moduleOn(db: DB | null, k: string) { const m = db?.settings.modules || {}; return m[k]?.enabled !== false; }
 /** Which windows a role can open (configurable in Studio → Framework & rules). */

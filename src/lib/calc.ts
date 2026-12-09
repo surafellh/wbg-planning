@@ -123,6 +123,7 @@ export function monthlyValues(db: DB, k: Row): (number | null)[] {
 /** Target for a period, from monthly, quarterly or annual targets (whichever the key result uses). */
 export function krTarget(db: DB, k: Row, p: Period): number | null {
   const ms = periodMonths(p), a = aggOf(k);
+  if (k.measure === 'ontime') return ontimeTarget(db, k);
   if (k.measure === 'activities') return krActivityFigures(db, k, ms).plan;
   if (k.measure === 'rollup') { const v = krSources(db, k).map(x => krTarget(db, x, p)).filter(x => x != null) as number[]; return v.length ? rollSum(k) ? sum(v) : sum(v) / v.length : null; }
   if (k.measure === 'plan') { const l = db.kr_plan_links.find(x => x.kr_id === k.id); const u = unitOfObjective(db, k.objective_id); return l && u ? planBy(db, u, l.section, ms, l.line_groups, false, l.metric) : null; }
@@ -143,6 +144,7 @@ export function krTarget(db: DB, k: Row, p: Period): number | null {
 /** Actual for a period (null when nothing has been recorded yet). */
 export function krActual(db: DB, k: Row, p: Period): number | null {
   const ms = periodMonths(p), a = aggOf(k);
+  if (k.measure === 'ontime') { const c = ontimeCount(db, db.ontime_tasks.filter(t => t.key_result_id === k.id && t.active !== false), p); return c.pct == null ? null : c.pct * 100; }
   if (k.measure === 'rollup') { const v = krSources(db, k).map(x => krActual(db, x, p)).filter(x => x != null) as number[]; return v.length ? rollSum(k) ? sum(v) : sum(v) / v.length : null; }
   if (k.measure === 'activities') { const cm = curMonth(); const done = ms.filter(m => m <= cm); return done.length ? krActivityFigures(db, k, done).actual : null; }
   if (k.measure === 'plan') { const l = db.kr_plan_links.find(x => x.kr_id === k.id); const u = unitOfObjective(db, k.objective_id); return l && u ? actualBy(db, u, l.section, ms, l.line_groups, l.metric) : null; }
@@ -206,6 +208,10 @@ export function krState(db: DB, k: Row, p: Period = currentPeriod('Q'), depth = 
     // the key result's result is the achievement of its activities, for the months of the period that have passed
     const cm = curMonth(); const done = ms.filter(m => m <= cm); const f = krActivityFigures(db, k, done.length ? done : ms);
     target = f.plan; actual = f.actual; progress = done.length ? f.pct : null; toDate = true;
+  } else if (k.measure === 'ontime') {
+    // % of the linked on-time tasks done by their deadline, over the periods already due; compared with the key result's target %
+    const c = ontimeCount(db, db.ontime_tasks.filter(t => t.key_result_id === k.id && t.active !== false), p);
+    target = ontimeTarget(db, k); actual = c.pct == null ? null : c.pct * 100; progress = actual == null || !target ? null : Math.min(actual / target, 1.2); toDate = true;
   } else if (k.measure === 'plan') {
     const l = db.kr_plan_links.find(x => x.kr_id === k.id); const u = unitOfObjective(db, k.objective_id);
     if (l && u) { const last = lastActualMonth(db, u); const done = ms.filter(m => m <= last); target = planBy(db, u, l.section, ms, l.line_groups, false, l.metric); actual = done.length ? actualBy(db, u, l.section, done, l.line_groups, l.metric) : null; const t2 = done.length ? (p.full ? target : planBy(db, u, l.section, done, l.line_groups, false, l.metric)) : null; progress = ratioFor(k, actual, t2); toDate = true; }
@@ -517,3 +523,83 @@ export function krActivityFigures(db: DB, k: Row, months: number[]): { plan: num
 }
 /** Average activity achievement (each activity capped at 100%) of the activities due up to month m. */
 export function activitiesScore(acts: Row[], m: number): number | null { return avg(acts.map(a => activityProgress(a, m).pct).map(p => p == null ? null : Math.min(p, 1))); }
+
+// ---------------- on-time tasks ----------------
+/** Planning work (reports, plans, closes, reviews) follows the planning calendar by default. */
+export const PLANNING_WORDS = /report|budget|variance|plan\b|plans\b|planning|close|closing|review|forecast|reconcil|kpi|performance/i;
+/** Deadline rule suggested for a key result: weekly wording → weekly cut-off, quarter plans → quarter plan, planning work → month close,
+ *  "within N days" → N days. */
+export function suggestDeadline(title: string | null | undefined): { frequency: 'weekly' | 'monthly' | 'quarterly'; deadline_rule: string; days_after: number } {
+  const t = String(title || ''); const d = titleDays(t);
+  if (/weekly|each week|every week/i.test(t)) return { frequency: 'weekly', deadline_rule: 'weekly_cutoff', days_after: d ?? 0 };
+  if (/quarter(ly)? plan/i.test(t)) return { frequency: 'quarterly', deadline_rule: 'quarter_plan', days_after: 0 };
+  const frequency = /quarter/i.test(t) ? 'quarterly' : 'monthly';
+  if (d != null) return { frequency, deadline_rule: 'days', days_after: d };
+  return { frequency, deadline_rule: PLANNING_WORDS.test(t) ? 'month_close' : 'days', days_after: 5 };
+}
+/** A target written into a key result's own wording: "≥95%", "at least 90%", "100% … on time" → 95 / 90 / 100. */
+export function titlePct(title: string | null | undefined): number | null {
+  const m = String(title || '').match(/(\d{1,3}(?:\.\d+)?)\s*%/); if (!m) return null; const v = Number(m[1]); return v > 0 && v <= 100 ? v : null;
+}
+const WORDN: Record<string, number> = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, fourteen: 14, fifteen: 15, thirty: 30 };
+/** Days written into the wording: "within 5 business days", "within one day", "by the 5th" → 5 / 1 / 5. */
+export function titleDays(title: string | null | undefined): number | null {
+  const t = String(title || '').toLowerCase();
+  const m = t.match(/within\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten|fourteen|fifteen|thirty)\s+(?:working\s+|business\s+|calendar\s+)?days?/) || t.match(/\bin\s+(\d+|one|two|three|five|seven|ten)\s+(?:working\s+|business\s+)?days?/);
+  if (m) return WORDN[m[1]] ?? Number(m[1]);
+  const b = t.match(/by the (\d{1,2})(?:st|nd|rd|th)/); return b ? Number(b[1]) : null;
+}
+/** The on-time target of a key result: its own target if set (year, then quarter targets), otherwise the % in its wording, otherwise 100%. */
+export function ontimeTarget(db: DB, k: Row): number {
+  if (k.year_target != null && Number(k.year_target) > 0) return Number(k.year_target);
+  const qt = db.kr_targets.filter(t => t.kr_id === k.id && t.target != null).map(t => Number(t.target)); if (qt.length) return sum(qt) / qt.length;
+  return titlePct(k.title) ?? 100;
+}
+export type OntimeStatus = 'ontime' | 'late' | 'missing' | 'due' | 'future' | 'excused' | 'na';
+export type OntimePeriod = { key: string; label: string; month: number; start: Date; deadline: Date; status: OntimeStatus; doneAt: string | null; sub: Row | null };
+const endOfDayEAT = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate(), 20, 59, 59));
+/** Every period of a task in its fiscal year, with its deadline and whether it was done on time. */
+export function ontimePeriods(db: DB, t: Row): OntimePeriod[] {
+  const fy = t.fiscal_year || FY; const now = today(); const days = Number(t.days_after ?? 5);
+  const subs = db.ontime_submissions.filter(x => x.task_id === t.id);
+  const raw: { key: string; label: string; month: number; start: Date; deadline: Date }[] = [];
+  const rule = t.deadline_rule || 'days';
+  // deadline after the period ends (next period starts at `next`): planning-calendar month close, or N days
+  const after = (next: Date) => endOfDayEAT(new Date(next.getTime() + ((rule === 'month_close' ? CAL.monthClose : days) - 1) * 864e5));
+  if (t.frequency === 'weekly') {
+    for (let ws = weekStart(monthStart(fy, 1)); ws < monthStart(fy, 13); ws = new Date(ws.getTime() + 7 * 864e5)) {
+      const m = monthOf(fy, new Date(ws.getTime() + 3 * 864e5));
+      raw.push({ key: ymd(ws), label: weekLabel(ws), month: m, start: ws, deadline: t.source === 'week_review' || rule === 'weekly_cutoff' ? cutoffOf(ws) : endOfDayEAT(new Date(ws.getTime() + (6 + days) * 864e5)) });
+    }
+  } else if (t.frequency === 'quarterly') {
+    for (let q = 1; q <= 4; q++) {
+      // quarter plan: made in the last weeks of the quarter before, so due the day before the quarter starts (counts in the quarter it plans)
+      if (rule === 'quarter_plan') { const s0 = monthStart(fy, q * 3 - 2); raw.push({ key: `${fy}-Q${q}`, label: `Q${q} plan`, month: q * 3 - 2, start: new Date(s0.getTime() - 14 * 864e5), deadline: endOfDayEAT(new Date(s0.getTime() - 864e5)) }); }
+      else raw.push({ key: `${fy}-Q${q}`, label: `Q${q}`, month: q * 3, start: monthStart(fy, q * 3 - 2), deadline: after(monthStart(fy, q * 3 + 1)) });
+    }
+  } else {
+    for (let m = 1; m <= 12; m++) raw.push({ key: `${fy}-M${m}`, label: MONTHS[m - 1], month: m, start: monthStart(fy, m), deadline: after(monthStart(fy, m + 1)) });
+  }
+  const owner = t.owner_position_id;
+  return raw.map(r => {
+    const sub = subs.find(x => x.period_key === r.key) || null;
+    let doneAt: string | null = null, status: OntimeStatus;
+    if (sub?.status === 'Excused') return { ...r, status: 'excused' as OntimeStatus, doneAt: null, sub };
+    if (t.source === 'week_review') doneAt = db.week_reviews.find(w => w.position_id === owner && w.week_start === r.key && w.submitted_at)?.submitted_at || null;
+    else if (t.source === 'checkins') {
+      const ks = db.key_results.filter(k => k.owner_position_id === owner && k.measure === 'manual' && (k.state || 'active') === 'active');
+      if (!ks.length) return { ...r, status: 'na' as OntimeStatus, doneAt: null, sub };
+      const firsts = ks.map(k => db.check_ins.filter(c => c.kr_id === k.id && (c.month === r.month || (c.month == null && c.quarter === qOfMonth(r.month)))).map(c => c.created_at as string).sort()[0] || null);
+      doneAt = firsts.every(x => x) ? (firsts as string[]).sort().slice(-1)[0] : null;
+    } else doneAt = sub?.submitted_at || null;
+    if (doneAt) status = new Date(doneAt) <= r.deadline ? 'ontime' : 'late';
+    else status = now > r.deadline ? 'missing' : now >= r.start ? 'due' : 'future';
+    return { ...r, status, doneAt, sub };
+  });
+}
+/** On time / late / missing over the periods of a reporting period that are already due (or done). */
+export function ontimeCount(db: DB, tasks: Row[], p: Period) {
+  const ms = periodMonths(p); let ontime = 0, late = 0, missing = 0;
+  tasks.forEach(t => ontimePeriods(db, t).filter(x => ms.includes(x.month)).forEach(x => { if (x.status === 'ontime') ontime++; else if (x.status === 'late') late++; else if (x.status === 'missing') missing++; }));
+  const n = ontime + late + missing; return { ontime, late, missing, n, pct: n ? ontime / n : null };
+}
