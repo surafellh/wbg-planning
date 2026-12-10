@@ -2,6 +2,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useData } from './data';
 import { Link, useLocation } from 'react-router-dom';
 import { pct } from './calc';
+import { SPACE } from './supabase';
 
 export function Pill({ tone = 'none', children }: { tone?: string; children: ReactNode }) { return <span className={'pill ' + tone}>{children}</span>; }
 export function Bar({ p, tone }: { p: number | null; tone?: string }) {
@@ -17,15 +18,39 @@ export function Ring({ p, size = 44 }: { p: number | null; size?: number }) {
 }
 export function Tile({ v, label, tone, sub }: { v: ReactNode; label: string; tone?: string; sub?: ReactNode }) { return <div className={'tile ' + (tone || '')}><div className="tv">{v}</div><div className="tl">{label}</div>{sub && <div className="ts">{sub}</div>}</div>; }
 
+/** Print the page (or, with `only`, just the open window such as key result details) — the browser offers "Save as PDF". */
+export function printNow(only?: 'overlay') {
+  let zone: HTMLDivElement | null = null;
+  const win = only ? Array.from(document.querySelectorAll('.overlay .modal, .overlay .drawer')).pop() as HTMLElement | undefined : undefined;
+  if (win) {
+    // copy just the open window into a print zone (with the current values of its fields)
+    zone = document.createElement('div'); zone.id = 'printzone'; zone.appendChild(win.cloneNode(true)); document.body.appendChild(zone);
+    const a = win.querySelectorAll('input,select,textarea'), b = zone.querySelectorAll('input,select,textarea');
+    a.forEach((el, i) => { const c = b[i] as HTMLInputElement; const o = el as HTMLInputElement; if (!c) return; if (o.type === 'checkbox' || o.type === 'radio') c.checked = o.checked; else c.value = o.value; });
+    document.body.classList.add('print-zone');
+  }
+  const done = () => { document.body.classList.remove('print-zone'); zone?.remove(); window.removeEventListener('afterprint', done); };
+  window.addEventListener('afterprint', done); setTimeout(() => window.print(), 50);
+}
+const PrintBtn = ({ only, sm }: { only?: 'overlay'; sm?: boolean }) => <button className={'btn noprint' + (sm ? ' sm' : '')} title="Print, or choose “Save as PDF” as the printer" onClick={() => printNow(only)}>⎙ Print / PDF</button>;
+/** Header that only appears on paper: what this is, for which unit, when and by whom it was printed. */
+function PrintHead({ title }: { title: string }) {
+  const { db, unit, me } = useData();
+  const u = db?.org_units.find(x => x.id === unit)?.name;
+  let per = ''; try { const p = JSON.parse(localStorage.getItem('wbg.period') || 'null'); if (p?.t) per = periodLabel(p); } catch { /* ignore */ }
+  return <div className="printhead"><div className="ph1"><b>WBG Planning &amp; Performance</b>{SPACE === 'demo' && <span className="phdemo">DEMO — practice data, not real</span>}</div>
+    <div className="ph2"><span><b>{title}</b>{u ? ` · ${u}` : ''}</span><span>{per && `Period setting: ${per} · `}Printed {new Date().toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}{me?.holder_name ? ` by ${me.holder_name}` : ''}</span></div></div>;
+}
+
 export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   useEffect(() => { const h = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, [onClose]);
   return <div className="overlay" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}><div className={'modal' + (wide ? ' wide' : '')} role="dialog" aria-modal="true" aria-label={title}>
-    <div className="mh"><h3>{title}</h3><button className="x" onClick={onClose} aria-label="Close">×</button></div><div className="mb">{children}</div></div></div>;
+    <div className="mh"><h3>{title}</h3><PrintBtn only="overlay" sm /><button className="x" onClick={onClose} aria-label="Close">×</button></div><div className="mb"><PrintHead title={title} />{children}</div></div></div>;
 }
 export function Drawer({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   useEffect(() => { const h = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); }; window.addEventListener('keydown', h); return () => window.removeEventListener('keydown', h); }, [onClose]);
   return <div className="overlay right" onMouseDown={e => { if (e.target === e.currentTarget) onClose(); }}><aside className="drawer" role="dialog" aria-label={title}>
-    <div className="mh"><h3>{title}</h3><button className="x" onClick={onClose} aria-label="Close">×</button></div><div className="mb">{children}</div></aside></div>;
+    <div className="mh"><h3>{title}</h3><PrintBtn only="overlay" sm /><button className="x" onClick={onClose} aria-label="Close">×</button></div><div className="mb"><PrintHead title={title} />{children}</div></aside></div>;
 }
 
 export function Seg<T extends string | number>({ value, options, onChange }: { value: T; options: [T, string][]; onChange: (v: T) => void }) {
@@ -64,7 +89,8 @@ export function Page({ title, desc, help, children, actions }: { title: string; 
   const [open, setOpen] = useState(false);
   useEffect(() => { document.title = title + ' · WBG Planning'; }, [title]);
   return <>
-    <header className="hdr"><div style={{ flex: 1 }}><h1>{title}</h1>{(desc || help) && <p>{desc}{help && <> <button className="linkbtn" onClick={() => setOpen(true)}>How this works</button></>}</p>}</div>{actions}</header>
+    <PrintHead title={title} />
+    <header className="hdr"><div style={{ flex: 1 }}><h1>{title}</h1>{(desc || help) && <p>{desc}{help && <> <button className="linkbtn" onClick={() => setOpen(true)}>How this works</button></>}</p>}</div>{actions}<PrintBtn /></header>
     <main>{children}</main>
     {open && <HelpFloat onClose={() => setOpen(false)}>{help}</HelpFloat>}
   </>;

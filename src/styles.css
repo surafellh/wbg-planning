@@ -447,3 +447,38 @@ h1,h2,.brand{font-family:var(--head,var(--sans))}
 :root:not([data-theme="dark"]) .tabs button.on,:root:not([data-theme="dark"]) .vtabs a.on{border-bottom-color:var(--band)}
 :root:not([data-theme="dark"]) .tile .tv{font-family:var(--head,var(--sans))}
 @media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .hdr{background:none;color:inherit;margin:0;padding:22px 28px 6px;border-bottom:0}:root:not([data-theme="light"]) .hdr p{color:var(--muted)}:root:not([data-theme="light"]) .hdr a{color:var(--link)}:root:not([data-theme="light"]) .side{background:var(--panel)}:root:not([data-theme="light"]) .pilh{background:var(--ink);color:var(--bg)}}
+
+/* ---------- print / save as PDF ---------- */
+.printhead{display:none}
+#printzone{display:none}
+@media print{
+  @page{size:A4 landscape;margin:10mm}
+  *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  html,body{background:#fff!important}
+  .shell{display:block!important}
+  .side,.topm,.noprint,.btn,.linkbtn,button.x,.helpfloat,.toast,.banner.warn{display:none!important}
+  .shell>.banner,.cmdbar input[placeholder]{display:none!important}
+  #printzone{display:block}
+  .printhead{display:block;border-bottom:2px solid #0f4c5c;padding:0 0 6px;margin:0 0 8px;font-size:11px;color:#10232a}
+  .printhead .ph1{display:flex;justify-content:space-between;align-items:center}
+  .printhead .ph2{display:flex;justify-content:space-between;gap:12px;color:#5b6f75;margin-top:2px}
+  .printhead .phdemo{color:#9a6a00;font-weight:700}
+  .hdr{padding:0 0 6px!important}.hdr h1{font-size:18px}.hdr p{font-size:11px}
+  main{padding:0!important}
+  .cmdbar{margin:0 0 8px}
+  select,input{border:none!important;background:none!important;-webkit-appearance:none;appearance:none;padding:0!important;color:#10232a}
+  .tw,.sheet-wrap{overflow:visible!important;max-height:none!important;border-color:#ccc}
+  table{width:100%!important}
+  table.t{font-size:9.5px}table.t th,table.t td{padding:4px 5px!important}
+  table.t th,table.t td.first,table.t th.first,.sheet th,.hdr-row td .ghead{position:static!important}
+  .hdr-row td .ghead{max-width:none!important}
+  thead{display:table-header-group}tr,.tile,.card,.kpis{break-inside:avoid}
+  .tile,.card,.modal,.drawer{box-shadow:none!important}
+  a{color:inherit;text-decoration:none}
+  /* print only the open window (key result details, a person, a form) */
+  .overlay{display:none!important}
+  body.print-zone>*:not(#printzone){display:none!important}
+  #printzone .modal,#printzone .drawer{width:100%!important;max-width:none!important;height:auto!important;max-height:none!important;overflow:visible!important;border:none;position:static!important}
+  #printzone .mh{display:none!important}
+  #printzone .mb{overflow:visible!important;max-height:none!important}
+}
