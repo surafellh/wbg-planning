@@ -7,7 +7,7 @@ export const TABLES = ['org_units', 'positions', 'profiles', 'app_settings', 'gr
 const ORDER: Record<string, string> = { app_settings: 'key', cash_values: 'item_id', funds: 'unit_id', need_priority: 'unit_id', plan_status: 'unit_id', kr_targets: 'kr_id', kpi_values: 'kpi_id', kr_plan_links: 'kr_id', kr_month_targets: 'kr_id', strategy_statements: 'unit_id', cash_actual: 'unit_id', cash_weekly: 'unit_id', fund_months: 'unit_id', need_plan: 'unit_id', pmo_progress: 'project_id', project_phases: 'sort', deliverable_files: 'created_at', pillar_focus: 'unit_id', unit_size: 'unit_id' };
 export type Row = Record<string, any>;
 /** Tables added by later migrations: loaded when present, empty (and listed in db.missing) when the migration is not applied yet. */
-export const OPTIONAL_TABLES = ['ontime_tasks', 'ontime_submissions'] as const;
+export const OPTIONAL_TABLES = ['ontime_tasks', 'ontime_submissions', 'tracker_task_links'] as const;
 export type DB = { [K in (typeof TABLES)[number]]: Row[] } & { [K in (typeof OPTIONAL_TABLES)[number]]: Row[] } & { settings: Record<string, any>; cache: Map<string, any>; positions_all: Row[]; missing: string[] };
 
 export type Role = 'super_admin' | 'group_strategy' | 'executive' | 'unit_head' | 'planning_head' | 'finance' | 'dept_head' | 'div_head' | 'employee' | 'none';
