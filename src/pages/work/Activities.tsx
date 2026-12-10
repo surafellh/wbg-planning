@@ -4,6 +4,7 @@ import { sb } from '../../lib/supabase';
 import { MONTHS, curMonth, fmt, pct, activityIn, activityProgress, isPlanActivity } from '../../lib/calc';
 import { Page, Seg, Pill, Bar, Tile, Empty } from '../../lib/ui';
 import { teamOf } from '../Work';
+import { linkedTasks, TaskCount, LinkedTasksList } from '../../lib/tracker';
 
 const tone = (p: number | null) => p == null ? 'none' : p >= 0.9 ? 'good' : p >= 0.6 ? 'warn' : 'bad';
 const range = (m: number) => Array.from({ length: m }, (_, i) => i + 1);
@@ -70,7 +71,7 @@ export function ActivityProgress() {
           {g.rows.length > 1 && <span className="mini"> · {pct(scoreOf(g.rows))} across {g.rows.length} activities</span>}</td></tr>
         {g.rows.sort((a, b) => (a.sort || 0) - (b.sort || 0)).map(a => { const p = res(a); const isOpen = open === a.id; const rec = canRecord(a) && !future;
           return <Fragment key={a.id}><tr onClick={() => setOpen(isOpen ? null : a.id)} style={{ cursor: 'pointer' }}>
-            <td className="ind">{a.name}<div className="mini">{a.plan_name}{a.annual_target != null && ` · annual target ${fmt(Number(a.annual_target), 2)}`}{a.source === 'app' && ' · entered in Studio'}</div></td>
+            <td className="ind">{a.name}<TaskCount n={linkedTasks(db, a.id).length} /><div className="mini">{a.plan_name}{a.annual_target != null && ` · annual target ${fmt(Number(a.annual_target), 2)}`}{a.source === 'app' && ' · entered in Studio'}</div></td>
             {scope === 'team' && <td>{owner(a.owner_position_id)}</td>}
             <td>{a.uom || '—'}</td><td>{a.target_logic}</td>
             <td className="n">{fmt(p.plan, 2)}</td>
@@ -82,7 +83,8 @@ export function ActivityProgress() {
               <tbody><tr><td>Planned</td>{MONTHS.map((x, i) => <td key={x} className="n">{fmt(Number((a.monthly || [])[i]) || 0, 2)}</td>)}</tr>
                 <tr><td>Achieved</td>{MONTHS.map((x, i) => { const v = (a.actual_monthly || [])[i];
                   return <td key={x} className="n">{canRecord(a) && i + 1 <= curMonth() ? <ActualIn value={v} onSave={nv => record(a, i + 1, nv)} /> : v == null ? '—' : fmt(Number(v), 2)}</td>; })}</tr></tbody></table></div>
-              {canRecord(a) && <div className="mini">Type the achievement for a month and press Enter or leave the box. Months that have not started yet cannot be recorded.</div>}</td></tr>}
+              {canRecord(a) && <div className="mini">Type the achievement for a month and press Enter or leave the box. Months that have not started yet cannot be recorded.</div>}
+              <LinkedTasksList tasks={linkedTasks(db, a.id)} /></td></tr>}
           </Fragment>; })}
       </Fragment>)}</tbody></table></div>}
   </Page>;

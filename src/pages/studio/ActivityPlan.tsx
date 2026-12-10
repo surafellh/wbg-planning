@@ -3,6 +3,7 @@ import { useData, useSave, byId, type Row } from '../../lib/data';
 import { sb, SPACE } from '../../lib/supabase';
 import { MONTHS, fmt, isPlanActivity, curMonth } from '../../lib/calc';
 import { Page, Cmd, Modal, NumIn, Empty, Pill } from '../../lib/ui';
+import { linkedTasks, TaskCount } from '../../lib/tracker';
 
 const METHODS: [string, string][] = [['sum', 'Sum — total achieved ÷ total planned'], ['average', 'Average — average achieved ÷ average planned'], ['last', 'Last — latest achieved ÷ latest planned'], ['last_regressive', 'Last, lower is better — latest planned ÷ latest achieved']];
 /** What is wrong with an activity's plan, in plain words (empty when it is fine). */
@@ -49,7 +50,7 @@ export function ActivityPlan() {
       <tbody>{list.map(g => <Fragment key={g.k?.id || 'none'}>
         <tr className="g"><td colSpan={16}><b>{g.k ? g.k.title : 'Not linked to a key result'}</b>{g.o && <div className="mini">{g.o.text}</div>}</td></tr>
         {g.rows.sort((a, b) => (a.sort || 0) - (b.sort || 0)).map(a => <tr key={a.id} className={mayEdit ? 'click' : undefined} onClick={() => mayEdit && setEdit(a)}>
-          <td className="ind">{a.name}{a.source === 'erp' ? <> <Pill>ERP</Pill></> : <> <Pill tone="good">Studio</Pill></>}{planIssues(a).length > 0 && <div className="mini" style={{ color: 'var(--bad)' }}>⚠ {planIssues(a).join(' · ')}</div>}</td>
+          <td className="ind">{a.name}<TaskCount n={linkedTasks(db, a.id).length} />{a.source === 'erp' ? <> <Pill>ERP</Pill></> : <> <Pill tone="good">Studio</Pill></>}{planIssues(a).length > 0 && <div className="mini" style={{ color: 'var(--bad)' }}>⚠ {planIssues(a).join(' · ')}</div>}</td>
           <td>{owner(a.owner_position_id)}</td><td className="mini">{a.uom || '—'} · {a.target_logic}</td>
           {MONTHS.map((x, i) => { const v = (a.monthly || [])[i]; return <td key={x} className="n mini">{v ? fmt(Number(v), 2) : ''}</td>; })}
           <td className="n">{a.annual_target != null ? fmt(Number(a.annual_target), 2) : '—'}</td></tr>)}
