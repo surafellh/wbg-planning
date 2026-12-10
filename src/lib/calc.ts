@@ -487,7 +487,8 @@ export function needsFor(db: DB, unit: string, q: number) {
 /** Progress of an ERP annual activity up to month m (1 = Jul … 12 = Jun), by its calculation method:
  *  sum = total actual ÷ total plan; average = average actual ÷ average plan over the months planned so far;
  *  last = latest actual ÷ latest planned value (last_regressive: plan ÷ actual, lower is better).
- *  A planned month with no actual counts as 0. Returns null when nothing is planned up to m. */
+ *  A planned month with no actual counts as 0. A month with no target is left out entirely (its actual is ignored too).
+ *  Returns null when nothing is planned up to m, so the activity does not count toward its key result or objective. */
 export function activityProgress(a: Row, m: number) { return activityIn(a, Array.from({ length: m }, (_, i) => i + 1)); }
 /** The same, over any set of months (a month, a quarter, the year to date). */
 export function activityIn(a: Row, months: number[]): { plan: number | null; actual: number | null; pct: number | null; reported: boolean } {
@@ -499,7 +500,7 @@ export function activityIn(a: Row, months: number[]): { plan: number | null; act
   if (!idx.length) return { plan: null, actual: null, pct: null, reported };
   const logic = String(a.target_logic || 'average');
   let plan: number, actual: number;
-  if (logic === 'sum') { plan = sum(idx.map(i => P[i])); actual = sum(ms.map(i => A[i] || 0)); }
+  if (logic === 'sum') { plan = sum(idx.map(i => P[i])); actual = sum(idx.map(i => A[i] || 0)); }   // a month with no target is left out, plan and actual alike
   else if (logic.startsWith('last')) { const i = idx[idx.length - 1]; plan = P[i]; const j = [...ms].reverse().find(x => A[x] != null && A[x] !== 0); actual = j != null ? A[j]! : 0; }
   else { plan = sum(idx.map(i => P[i])) / idx.length; actual = sum(idx.map(i => A[i] || 0)) / idx.length; }
   const pct = logic === 'last_regressive' ? (actual > 0 ? Math.min(plan / actual, 1.2) : 0) : plan > 0 ? Math.min(actual / plan, 1.2) : null;
