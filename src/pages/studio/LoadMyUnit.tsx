@@ -16,10 +16,11 @@ export function LoadMyUnit() {
     setBusy(true); setErr(null); setMsg(null);
     const { data, error } = await sb.rpc('copy_unit_to_live', { unit: u.id, below });
     if (error) { setBusy(false); setErr(error.message); return; }
-    const sug = await sb.rpc('suggest_tracker_links', { unit: u.id, sp: 'live' }); // weekly tracker tasks of this unit get a suggested activity
+    const cp = await sb.rpc('copy_tracker_tasks_to_live', { unit: u.id }); // the unit's weekly tracker tasks come along
+    const sug = cp.error ? cp : await sb.rpc('suggest_tracker_links', { unit: u.id, sp: 'live' }); // weekly tracker tasks of this unit get a suggested activity
     setBusy(false);
     const r = data as Record<string, number>;
-    setMsg(r.objectives + r.key_results + r.activities === 0 ? `${u.name} is already loaded in Live. Nothing new to add.` : `Loaded ${u.name} into Live: ${r.objectives} objectives, ${r.key_results} key results, ${r.activities} activities, linked to the strategy.` + (sug.data ? ` ${sug.data} weekly tracker tasks matched to activities (check them in Tracker links).` : ''));
+    setMsg(r.objectives + r.key_results + r.activities === 0 ? `${u.name} is already loaded in Live. Nothing new to add.` : `Loaded ${u.name} into Live: ${r.objectives} objectives, ${r.key_results} key results, ${r.activities} activities, linked to the strategy.` + (cp.data ? ` ${cp.data} weekly tracker tasks loaded.` : '') + (sug.data ? ` ${sug.data} weekly tracker tasks matched to activities (check them in Tracker links).` : ''));
     await reload();
   };
   return <Page title={`Load ${u.name}`} desc="Copy your unit's OKRs and activity plan from the prepared Demo version into Live, linked to the strategy, in one step.">

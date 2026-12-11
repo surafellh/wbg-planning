@@ -251,7 +251,7 @@ function Activities() {
 
 export function PlanPage() {
   const { role } = useData(); const { t } = useTerms(); const [sp, setSp] = useSearchParams(); const head = isHead(role);
-  const tabs: [string, string][] = [...(head ? [['targets', 'Targets'] as [string, string]] : []), ['deliverables', t('deliverable', true)], ['week', 'Weekly activities']];
+  const tabs: [string, string][] = [...(head ? [['targets', 'Targets'] as [string, string]] : []), ['deliverables', t('deliverable', true)]];
   const tab = sp.get('tab') && tabs.some(x => x[0] === sp.get('tab')) ? sp.get('tab')! : tabs[0][0];
   return <div className="light wide"><div className="lhead"><div><h1>Plan</h1><p>{head ? 'Set targets for the quarter, break key results into monthly deliverables, plan the weeks.' : 'Your monthly deliverables and your weekly activities.'}<HowItWorks><h3>What this page is for</h3><p>Planning, from the quarter down to the week.</p><ul><li><b>Targets</b> (leaders) — the quarterly or monthly targets of your key results. They are set through the objective builder, so the way months combine (adds up, average, latest) and the direction (higher or lower is better) stay with the target.</li><li><b>Deliverables</b> — each key result broken into monthly outputs, each with an owner and weight. Filter by month or see the whole quarter.</li><li><b>Weekly activities</b> — the tasks for each week of the month that move the deliverables. Filter by week or see the whole month. Submit the month plan; progress is updated in Record.</li></ul></HowItWorks></p></div></div>
     <div className="tabs" role="tablist">{tabs.map(([k, l]) => <button key={k} role="tab" className={tab === k ? 'on' : ''} onClick={() => setSp({ tab: k })}>{l}</button>)}</div>
