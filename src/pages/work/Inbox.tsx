@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useData, useSave, useTerms, byId, posName, notifyPositions, managerOf, canEnterActuals, moduleOn, type DB, type Row } from '../../lib/data';
-import { sb } from '../../lib/supabase';
+import { sb, SPACE } from '../../lib/supabase';
 import { krsOf, krState, currentPeriod, periodLabel, pct, fmt, qMonths, qOfMonth, curMonth, MONTHS, personResult, bandOf, weekStart, ymd, weekLabel, workStats, cutoffOf, cutoffLabel } from '../../lib/calc';
 import { HowItWorks, Pill, Modal, Empty, Ring, Bar, NumIn, StatePill } from '../../lib/ui';
 import { AcceptForm, teamOf, WeekReview, MyWeekCompact } from '../Work';
@@ -200,9 +200,14 @@ export function Today() {
       return waiting.length > 0 && <section className="lsec"><h3>Plans waiting for your approval · {waiting.length}</h3>{waiting.map(s => <div key={s.unit_id + s.plan_kind + (s.period || '')}><div className="mini" style={{ margin: '6px 0 2px' }}>{byId(db.org_units, s.unit_id)?.name}</div><StatusBar unit={s.unit_id} kind={s.plan_kind} period={s.period || ''} label={s.plan_kind === 'okr' ? 'OKR plan 2026/27' : s.plan_kind === 'annual' ? 'Annual plan 2026/27' : s.plan_kind} /></div>)}</section>; })()}
     {(() => { const { can } = ctx; const waiting = db.plan_status.filter(s => (s.status === 'Endorsed' && can('finalApprove')) || (s.status === 'Submitted' && can('approve')));
       return waiting.length > 0 && <section className="lsec"><h3>Plans waiting for your approval · {waiting.length}</h3>{waiting.map(s => <div key={s.unit_id + s.plan_kind + (s.period || '')}><div className="mini" style={{ margin: '6px 0 2px' }}>{byId(db.org_units, s.unit_id)?.name}</div><StatusBar unit={s.unit_id} kind={s.plan_kind} period={s.period || ''} label={s.plan_kind === 'okr' ? 'OKR plan 2026/27' : s.plan_kind === 'annual' ? 'Annual plan 2026/27' : s.plan_kind} /></div>)}</section>; })()}
+    {SPACE === 'live' && ctx.can('editPlan') && ctx.unit && !db.objectives.some(o => o.unit_id === ctx.unit && o.status !== 'Archived') && <section className="lsec"><h3>Start here</h3><div className="lcard stack">
+      <p className="note">Your unit is not in Live yet. Three steps:</p>
+      <ol style={{ margin: '0 0 0 18px' }}><li><Link to="/studio/load-unit"><b>Load my unit</b></Link> — one press copies your objectives, key results and activity plan.</li>
+        <li><Link to="/studio/activities">Check your activity plan</Link> — owners and monthly numbers.</li>
+        <li><Link to="/studio/tracker-links">Tracker links</Link> — confirm which weekly tasks deliver which activity.</li></ol></div></section>}
     {sc && <Link to="/me" className="lbanner">Your Q{p.n} scorecard is ready — review and agree →</Link>}
     <div className="tiles3">
-      <Link to="/record?tab=week" className="ltile"><small>This week</small><b>{acts.length ? `${st.done} of ${acts.length} done` : 'Not planned yet'}</b><Bar p={st.completion} /><span>{acts.length ? 'Update my week →' : 'Plan my week →'}</span></Link>
+      <a href="/" className="ltile" style={{ textDecoration: 'none', color: 'inherit' }}><small>This week</small><b>Enter your week in the weekly tracker</b><span>Open the weekly tracker →</span></a>
       <Link to="/strategy" className="ltile"><small>{role !== 'employee' && scopeOrgs.size > 1 ? `${byId(db.org_units, me.org_unit_id)?.name} and below` : byId(db.org_units, me.org_unit_id)?.name} · {t('key_result', true).toLowerCase()}</small><b>{deptKrs.length ? (onT + off ? `${onT} on track · ${off} off track` : `${deptKrs.length} ${t('key_result', true).toLowerCase()} · no update yet`) : `No ${t('key_result', true).toLowerCase()} of its own`}</b><span>How we are doing →</span></Link>
       <Link to="/plan?tab=deliverables" className="ltile"><small>{MONTHS[curMonth() - 1]} {t('deliverable', true).toLowerCase()}</small><b>{dels.length ? `${dels.filter(d => d.status === 'accepted').length} of ${dels.length} accepted` : 'None this month'}</b><span>Open →</span></Link>
     </div>
