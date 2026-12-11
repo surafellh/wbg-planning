@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { sb, SPACE, setSpace } from './lib/supabase';
 import { DataProvider, ROLE_NAME, useData, useTerms, useWindows, moduleOn } from './lib/data';
@@ -7,31 +7,52 @@ import { Seg } from './lib/ui';
 import { Bell } from './lib/social';
 import Login from './pages/Login';
 import { ClaimScreen } from './pages/Claim';
-import { PillarMatrix } from './pages/PillarMatrix';
-import { GoalsMap, GoalsQuarter, GroupView, StrategyOverview, KrFollowUp } from './pages/Goals';
-import OkrPlan from './pages/OkrPlan';
-import { RevenuePlan, BudgetPlan } from './pages/AnnualPlan';
-import { PlanCalendar, Resources, Rescope } from './pages/Resources';
 import { teamOf } from './pages/Work';
-import { PerfOrg, PerfPeople } from './pages/Performance';
-import Reports from './pages/Reports';
-import { SettingsPeople, SettingsImport } from './pages/Settings';
 import { ActivityProgress } from './pages/work/Activities';
-import { ActivityPlan } from './pages/studio/ActivityPlan';
-import { TrackerLinks } from './pages/studio/TrackerLinks';
 import { LoadMyUnit } from './pages/studio/LoadMyUnit';
 import { NewObjective } from './pages/work/MyGoals';
 import { InboxPage, Me, Today } from './pages/work/Inbox';
 import { PlanPage } from './pages/work/Plan';
 import { RecordPage } from './pages/work/Record';
 import { OurStrategy, MyInsights, StrategicPlan } from './pages/work/Strategy';
-import { RescopeEditor, ResourcesMonthly, Portfolio, Backup, ErpReplan } from './pages/studio/More';
 import { Search } from './lib/search';
-import { Overview, Alignment, WhoDoesWhat } from './pages/insights/Insights';
-import { Monitor, StrategyBuilder, Scorecards, Framework, Audit } from './pages/studio/Studio';
-import { EvaluationsPage } from './pages/work/Evaluations';
-import { OnTimePage } from './pages/work/OnTime';
-import { BehaviourStudio } from './pages/studio/Behaviour';
+
+/* Heavier pages load when they are opened, so the first screen comes up faster. */
+const GoalsMap = lazy(() => import('./pages/Goals').then(m => ({ default: m.GoalsMap })));
+const GoalsQuarter = lazy(() => import('./pages/Goals').then(m => ({ default: m.GoalsQuarter })));
+const GroupView = lazy(() => import('./pages/Goals').then(m => ({ default: m.GroupView })));
+const StrategyOverview = lazy(() => import('./pages/Goals').then(m => ({ default: m.StrategyOverview })));
+const KrFollowUp = lazy(() => import('./pages/Goals').then(m => ({ default: m.KrFollowUp })));
+const RevenuePlan = lazy(() => import('./pages/AnnualPlan').then(m => ({ default: m.RevenuePlan })));
+const BudgetPlan = lazy(() => import('./pages/AnnualPlan').then(m => ({ default: m.BudgetPlan })));
+const PlanCalendar = lazy(() => import('./pages/Resources').then(m => ({ default: m.PlanCalendar })));
+const Resources = lazy(() => import('./pages/Resources').then(m => ({ default: m.Resources })));
+const Rescope = lazy(() => import('./pages/Resources').then(m => ({ default: m.Rescope })));
+const PerfOrg = lazy(() => import('./pages/Performance').then(m => ({ default: m.PerfOrg })));
+const PerfPeople = lazy(() => import('./pages/Performance').then(m => ({ default: m.PerfPeople })));
+const RescopeEditor = lazy(() => import('./pages/studio/More').then(m => ({ default: m.RescopeEditor })));
+const ResourcesMonthly = lazy(() => import('./pages/studio/More').then(m => ({ default: m.ResourcesMonthly })));
+const Portfolio = lazy(() => import('./pages/studio/More').then(m => ({ default: m.Portfolio })));
+const Backup = lazy(() => import('./pages/studio/More').then(m => ({ default: m.Backup })));
+const ErpReplan = lazy(() => import('./pages/studio/More').then(m => ({ default: m.ErpReplan })));
+const Overview = lazy(() => import('./pages/insights/Insights').then(m => ({ default: m.Overview })));
+const Alignment = lazy(() => import('./pages/insights/Insights').then(m => ({ default: m.Alignment })));
+const WhoDoesWhat = lazy(() => import('./pages/insights/Insights').then(m => ({ default: m.WhoDoesWhat })));
+const Monitor = lazy(() => import('./pages/studio/Studio').then(m => ({ default: m.Monitor })));
+const StrategyBuilder = lazy(() => import('./pages/studio/Studio').then(m => ({ default: m.StrategyBuilder })));
+const Scorecards = lazy(() => import('./pages/studio/Studio').then(m => ({ default: m.Scorecards })));
+const Framework = lazy(() => import('./pages/studio/Studio').then(m => ({ default: m.Framework })));
+const Audit = lazy(() => import('./pages/studio/Studio').then(m => ({ default: m.Audit })));
+const BehaviourStudio = lazy(() => import('./pages/studio/Behaviour').then(m => ({ default: m.BehaviourStudio })));
+const EvaluationsPage = lazy(() => import('./pages/work/Evaluations').then(m => ({ default: m.EvaluationsPage })));
+const OnTimePage = lazy(() => import('./pages/work/OnTime').then(m => ({ default: m.OnTimePage })));
+const ActivityPlan = lazy(() => import('./pages/studio/ActivityPlan').then(m => ({ default: m.ActivityPlan })));
+const TrackerLinks = lazy(() => import('./pages/studio/TrackerLinks').then(m => ({ default: m.TrackerLinks })));
+const PillarMatrix = lazy(() => import('./pages/PillarMatrix').then(m => ({ default: m.PillarMatrix })));
+const SettingsPeople = lazy(() => import('./pages/Settings').then(m => ({ default: m.SettingsPeople })));
+const SettingsImport = lazy(() => import('./pages/Settings').then(m => ({ default: m.SettingsImport })));
+const OkrPlan = lazy(() => import('./pages/OkrPlan'));
+const Reports = lazy(() => import('./pages/Reports'));
 
 type Win = 'work' | 'insights' | 'studio';
 type Item = { to: string; label: string; icon: string; badge?: number };
@@ -45,7 +66,7 @@ const I: Record<string, string> = {
 };
 const Ico = ({ d }: { d: string }) => <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d={d} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 
-function useNavItems(win: Win): { label?: string; items: Item[] }[] {
+function useNavItems(win: Win): { label?: string; fold?: boolean; items: Item[] }[] {
   const { db, me, role, can } = useData(); const { t } = useTerms(); const W = useWindows();
   return useMemo(() => {
     if (!db || !me) return [];
@@ -62,8 +83,9 @@ function useNavItems(win: Win): { label?: string; items: Item[] }[] {
       { label: 'Performance', items: [{ to: '/insights/performance', label: 'Organisation', icon: I.perf }, { to: '/insights/people', label: 'People', icon: I.me }, ...(moduleOn(db, 'projects') ? [{ to: '/insights/projects', label: 'Projects', icon: I.plan }] : [])] },
       { label: 'Reports', items: [{ to: '/insights/reports', label: 'Reports', icon: I.reports }, ...(can('seeGroup') ? [{ to: '/insights/group', label: 'Group view', icon: I.strategy }] : [])] }];
     const f = (xs: (Item & { k: string })[]) => xs.filter(x => W.item(x.k));
-    const g: { label?: string; items: Item[] }[] = [{ items: f([{ k: 'monitor', to: '/studio/monitor', label: 'Process monitor', icon: I.monitor }]) },
-      { label: 'Plan', items: f([{ k: 'strategy', to: '/studio/strategy', label: 'Strategy builder', icon: I.strategy }, { k: 'strategy', to: '/studio/pillars', label: 'Pillar contribution', icon: I.strategy }, { k: 'okr', to: '/studio/okr', label: `${t('objective')} planner`, icon: I.goals }, { k: 'okr', to: '/studio/activities', label: 'Activity plan', icon: I.plan }, { k: 'okr', to: '/studio/load-unit', label: 'Load my unit', icon: I.res }, { k: 'okr', to: '/studio/tracker-links', label: 'Tracker links', icon: I.plan }, { k: 'targets', to: '/studio/targets', label: 'Targets & progress', icon: I.plan }, { k: 'revenue', to: '/studio/revenue', label: 'Revenue plan', icon: I.money }, { k: 'budget', to: '/studio/budget', label: 'Budget', icon: I.money }, { k: 'resources', to: '/studio/resources', label: 'Resources & payments', icon: I.res }, { k: 'rescope', to: '/studio/rescope', label: 'Rescope & change requests', icon: I.plan }, { k: 'calendar', to: '/studio/calendar', label: 'Planning calendar', icon: I.week }]) },
+    const g: { label?: string; fold?: boolean; items: Item[] }[] = [{ items: f([{ k: 'monitor', to: '/studio/monitor', label: 'Process monitor', icon: I.monitor }]) },
+      { label: 'Start here', items: f([{ k: 'okr', to: '/studio/load-unit', label: 'Load my unit', icon: I.res }, { k: 'okr', to: '/studio/okr', label: `${t('objective')} planner`, icon: I.goals }, { k: 'okr', to: '/studio/activities', label: 'Activity plan', icon: I.plan }, { k: 'okr', to: '/studio/tracker-links', label: 'Tracker links', icon: I.plan }]) },
+      { label: 'More planning', fold: true, items: f([{ k: 'strategy', to: '/studio/strategy', label: 'Strategy builder', icon: I.strategy }, { k: 'strategy', to: '/studio/pillars', label: 'Pillar contribution', icon: I.strategy }, { k: 'targets', to: '/studio/targets', label: 'Targets & progress', icon: I.plan }, { k: 'revenue', to: '/studio/revenue', label: 'Revenue plan', icon: I.money }, { k: 'budget', to: '/studio/budget', label: 'Budget', icon: I.money }, { k: 'resources', to: '/studio/resources', label: 'Resources & payments', icon: I.res }, { k: 'rescope', to: '/studio/rescope', label: 'Rescope & change requests', icon: I.plan }, { k: 'calendar', to: '/studio/calendar', label: 'Planning calendar', icon: I.week }]) },
       { label: 'Performance', items: f([{ k: 'scorecards', to: '/studio/scorecards', label: 'Scorecards', icon: I.card }, { k: 'behaviour', to: '/studio/behaviour', label: 'Behavioural evaluation', icon: I.people }, { k: 'projects', to: '/studio/projects', label: 'Project portfolio', icon: I.plan }, ...(moduleOn(db, 'erp_replan') ? [{ k: 'replan', to: '/studio/replan', label: 'ERP OKR replan', icon: I.goals }] : [])]) }];
     if (W.studioAdmin) g.push({ label: 'System', items: [{ to: '/studio/framework', label: 'Configuration', icon: I.cog }, { to: '/studio/people', label: 'People & access', icon: I.people }, { to: '/studio/import', label: 'Data import', icon: I.res }, { to: '/studio/backup', label: 'Backup & restore', icon: I.res }, { to: '/studio/audit', label: 'Audit log & undo', icon: I.audit }] });
     return g.filter(x => x.items.length);
@@ -113,7 +135,7 @@ function Shell() {
       <div className="brand"><span>WBG</span>Planning<span className="sp" /><a href="/" title="Back to the weekly tracker" style={{ fontSize: 12, marginRight: 8, color: 'inherit', textDecoration: 'underline' }}>Weekly tracker ↩</a><Bell /></div>
       <div style={{ padding: '0 10px 8px' }}><Search /></div>
       {wins.length > 1 && <div className="winsw" role="tablist" aria-label="Window">{wins.map(([k, l]) => <button key={k} role="tab" aria-selected={win === k} className={win === k ? 'on' : ''} onClick={() => go(k)}>{l}</button>)}</div>}
-      <nav aria-label="Main">{groups.map((g, gi) => <div key={gi} className="navg">{g.label && <div className="navl">{g.label}</div>}{g.items.map(it => <NavLink key={it.to} to={it.to} className={({ isActive }) => 'mod' + (isActive || (it.to === '/strategy' && loc.pathname.startsWith('/goals')) || (it.to === '/insights/map' && loc.pathname === '/insights/alignment') || (it.to === '/insights/people' && loc.pathname === '/insights/people-work') ? ' on' : '')}><Ico d={it.icon} /><span>{it.label}</span>{it.badge ? <i className="cnt">{it.badge}</i> : null}</NavLink>)}</div>)}</nav>
+      <nav aria-label="Main">{groups.map((g, gi) => <div key={gi} className="navg">{g.fold ? <details open={g.items.some(it => loc.pathname.startsWith(it.to))} key={loc.pathname.startsWith('/studio') ? g.items.some(it => loc.pathname.startsWith(it.to)) + '' : 'x'}><summary className="navl" style={{ cursor: 'pointer' }}>{g.label}</summary>{g.items.map(it => <NavLink key={it.to} to={it.to} className={({ isActive }) => 'mod' + (isActive || (it.to === '/strategy' && loc.pathname.startsWith('/goals')) || (it.to === '/insights/map' && loc.pathname === '/insights/alignment') || (it.to === '/insights/people' && loc.pathname === '/insights/people-work') ? ' on' : '')}><Ico d={it.icon} /><span>{it.label}</span>{it.badge ? <i className="cnt">{it.badge}</i> : null}</NavLink>)}</details> : <>{g.label && <div className="navl">{g.label}</div>}{g.items.map(it => <NavLink key={it.to} to={it.to} className={({ isActive }) => 'mod' + (isActive || (it.to === '/strategy' && loc.pathname.startsWith('/goals')) || (it.to === '/insights/map' && loc.pathname === '/insights/alignment') || (it.to === '/insights/people' && loc.pathname === '/insights/people-work') ? ' on' : '')}><Ico d={it.icon} /><span>{it.label}</span>{it.badge ? <i className="cnt">{it.badge}</i> : null}</NavLink>)}</>}</div>)}</nav>
       <div className="sbot">
         <div className="who"><b>{me.holder_name || me.title}</b>{me.title} · {ROLE_NAME[role]}</div>
         {isAdmin && <SeeAs />}
@@ -125,7 +147,7 @@ function Shell() {
       <div className="topm"><button className="burger" onClick={() => setSide(true)} aria-label="Menu">☰</button><b>WBG Planning</b><span className="sp" /><Bell /></div>
       {SPACE === 'demo' && <div className="banner warn" style={{ margin: '12px 28px 0' }}><b>Demo</b> — a practice copy to explain how the system works. Anything you enter here is not real and is kept apart from Live. <button className="btn sm" onClick={() => setSpace('live')}>Go to Live</button></div>}
       {viewAs && <div className="banner" style={{ margin: '12px 28px 0' }}>Previewing as <b>{me.holder_name || me.title}</b> ({ROLE_NAME[role]}). <button className="btn sm" onClick={() => setViewAs(null)}>Back to myself</button></div>}
-      <Routes>
+      <Suspense fallback={<p className="note" style={{ padding: 28 }}>Loading…</p>}><Routes>
         <Route path="/" element={<Navigate to="/today" replace />} />
         {/* Work window */}
         <Route path="/today" element={<Today />} />
@@ -195,7 +217,7 @@ function Shell() {
         <Route path="/settings/people" element={<Navigate to="/studio/people" replace />} />
         <Route path="/settings/*" element={<Navigate to="/studio/framework" replace />} />
         <Route path="*" element={<Navigate to="/today" replace />} />
-      </Routes>
+      </Routes></Suspense>
     </div>
     {toastMsg && <div className="toast" role="status">{toastMsg}</div>}
 

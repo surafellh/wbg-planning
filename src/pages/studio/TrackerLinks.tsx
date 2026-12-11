@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { useData, useSave, byId, type Row } from '../../lib/data';
 import { sb } from '../../lib/supabase';
 import { isPlanActivity } from '../../lib/calc';
@@ -23,7 +23,7 @@ function suggest(db: NonNullable<ReturnType<typeof useData>['db']>, t: Row, acts
 
 /** Studio → Tracker links: connect weekly-tracker tasks to the ERP activity they deliver. A link is evidence only; the ERP monthly actual stays the measure. */
 export function TrackerLinks() {
-  const { db, unit, can } = useData(); const save = useSave();
+  const { db, unit, can, role, reload, toast } = useData(); const save = useSave(); const fileRef = useRef<HTMLInputElement>(null); const [busy, setBusy] = useState(false);
   const [show, setShow] = useState<'todo' | 'confirmed' | 'none'>('todo');
   const mayEdit = can('editPlan');
   const acts = useMemo(() => !db || !unit ? [] : db.activity_plan_lines.filter(a => a.unit_id === unit && isPlanActivity(a) && !byId(db.positions, a.owner_position_id)?.okr_excluded), [db, unit]);
@@ -31,6 +31,19 @@ export function TrackerLinks() {
   const sugg = useMemo(() => db ? new Map(tasks.filter(t => t.state !== 'confirmed' && t.state !== 'rejected' && t.state !== 'no_match').map(t => [t.id, suggest(db, t, acts)])) : new Map(), [db, tasks, acts]);
   if (!db) return null;
   if (!unit) return <Page title="Tracker links"><Empty>Pick a unit.</Empty></Page>;
+  const admin = role === 'super_admin' || role === 'group_strategy';
+  const upload = async (f: File | undefined) => {
+    if (!f) return; setBusy(true);
+    try {
+      const rows = JSON.parse(await f.text()); if (!Array.isArray(rows)) throw new Error('The file must be the tracker export (a list of tasks).');
+      const { data, error } = await sb.rpc('import_tracker_tasks', { rows }); if (error) throw new Error(error.message);
+      const r = data as any; await reload(['tracker_task_links']);
+      toast(`Loaded ${r.demo} tasks into Demo and ${r.live} into Live; ${r.suggested} matches suggested${r.skipped_units?.length ? `. Not loaded (no unit here): ${r.skipped_units.join(', ')}` : ''}`);
+    } catch (e: any) { toast('Not loaded: ' + e.message); }
+    setBusy(false); if (fileRef.current) fileRef.current.value = '';
+  };
+  const confirmAll = async () => { setBusy(true); const { data, error } = await sb.rpc('confirm_suggested_links', { unit, min_score: 0.5 }); setBusy(false); if (error) { toast('Not saved: ' + error.message); return; } await reload(['tracker_task_links']); toast(`${data} links confirmed (match 50% or more)`); };
+  const refresh = async () => { setBusy(true); const { data, error } = await sb.rpc('suggest_tracker_links', { unit }); setBusy(false); if (error) { toast('Not saved: ' + error.message); return; } await reload(['tracker_task_links']); toast(`${data} tasks matched again`); };
   const set = (t: Row, patch: Row, msg: string) => save(async () => sb.from('tracker_task_links').update({ ...patch, linked_at: new Date().toISOString() }).eq('id', t.id), ['tracker_task_links'], msg);
   const list = tasks.filter(t => show === 'confirmed' ? t.state === 'confirmed' : show === 'none' ? t.state === 'no_match' || t.state === 'rejected' : !['confirmed', 'no_match', 'rejected'].includes(t.state));
   const nC = tasks.filter(t => t.state === 'confirmed').length;
@@ -38,7 +51,11 @@ export function TrackerLinks() {
   return <Page title="Tracker links" desc="Connect each weekly-tracker task to the ERP activity it delivers. The ERP monthly plan and actual still measure the activity."
     help={<><p>Weekly tasks come from the weekly tracker (a read-only copy). Many tasks can serve one ERP activity.</p><p>A link shows what weekly work stands behind an activity. It does not change any score: the activity is measured only by its ERP plan and actual. Months with no target are left out of measurement.</p><p>Suggestions use the wording of the task against the activity and its key result, and the owner's name. Confirm the right ones, pick another activity when the suggestion is wrong, or mark a task as having no ERP activity.</p></>}>
     <Cmd><select value={show} onChange={e => setShow(e.target.value as any)}><option value="todo">To review ({tasks.length - nC - tasks.filter(t => ['no_match', 'rejected'].includes(t.state)).length})</option><option value="confirmed">Linked ({nC})</option><option value="none">No ERP activity</option></select>
-      <span className="mini">{tasks.length} tracker tasks · {acts.length} ERP activities</span></Cmd>
+      <span className="mini">{tasks.length} tracker tasks · {acts.length} ERP activities</span>
+      {mayEdit && <><button className="btn" disabled={busy} onClick={refresh} title="Match the tasks that are not linked yet to activities again">Refresh matches</button>
+        <button className="btn pri" disabled={busy} onClick={confirmAll} title="Confirm every suggestion with a match of 50% or more">Confirm matches ≥ 50%</button></>}
+      {admin && <><input ref={fileRef} type="file" accept=".json,application/json" style={{ display: 'none' }} onChange={e => upload(e.target.files?.[0])} />
+        <button className="btn" disabled={busy} onClick={() => fileRef.current?.click()} title="Group Strategy: load the tracker export (all units, Demo and Live)">Upload tracker tasks</button></>}</Cmd>
     {!tasks.length ? <Empty>No tracker tasks loaded for this unit yet.</Empty> : !list.length ? <Empty>Nothing here.</Empty> :
     <div className="tw"><table className="t"><thead><tr><th>Tracker task</th><th>Owner</th><th className="n">Done</th><th>ERP activity</th><th /></tr></thead>
       <tbody>{list.map(t => { const s = sugg.get(t.id) as { a: Row; score: number } | null | undefined; const cur = t.activity_line_id || s?.a?.id || '';

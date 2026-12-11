@@ -41,6 +41,7 @@ export function ActivityProgress() {
   const due = acts.filter(a => res(a).pct != null);
   const reported = acts.filter(a => res(a).reported);
   const score = scoreOf(acts);
+  const weekly = new Map<string, Row[]>(); (db.tracker_task_links || []).forEach((t: Row) => { if (t.activity_line_id && (t.state === 'confirmed' || t.state === 'suggested')) (weekly.get(t.activity_line_id) || weekly.set(t.activity_line_id, []).get(t.activity_line_id)!).push(t); });
   const owner = (id: string) => byId(db.positions, id)?.holder_name || '—';
   const cols = scope === 'team' ? 7 : 6;
   const future = m > curMonth();
@@ -70,7 +71,7 @@ export function ActivityProgress() {
           {g.rows.length > 1 && <span className="mini"> · {pct(scoreOf(g.rows))} across {g.rows.length} activities</span>}</td></tr>
         {g.rows.sort((a, b) => (a.sort || 0) - (b.sort || 0)).map(a => { const p = res(a); const isOpen = open === a.id; const rec = canRecord(a) && !future;
           return <Fragment key={a.id}><tr onClick={() => setOpen(isOpen ? null : a.id)} style={{ cursor: 'pointer' }}>
-            <td className="ind">{a.name}<div className="mini">{a.plan_name}{a.annual_target != null && ` · annual target ${fmt(Number(a.annual_target), 2)}`}{a.source === 'app' && ' · entered in Studio'}</div></td>
+            <td className="ind">{a.name}<div className="mini">{a.plan_name}{a.annual_target != null && ` · annual target ${fmt(Number(a.annual_target), 2)}`}{a.source === 'app' && ' · entered in Studio'}{(weekly.get(a.id) || []).length > 0 && ` · ${(weekly.get(a.id) || []).length} weekly tasks`}</div></td>
             {scope === 'team' && <td>{owner(a.owner_position_id)}</td>}
             <td>{a.uom || '—'}</td><td>{a.target_logic}</td>
             <td className="n">{fmt(p.plan, 2)}</td>
@@ -82,6 +83,9 @@ export function ActivityProgress() {
               <tbody><tr><td>Planned</td>{MONTHS.map((x, i) => <td key={x} className="n">{fmt(Number((a.monthly || [])[i]) || 0, 2)}</td>)}</tr>
                 <tr><td>Achieved</td>{MONTHS.map((x, i) => { const v = (a.actual_monthly || [])[i];
                   return <td key={x} className="n">{canRecord(a) && i + 1 <= curMonth() ? <ActualIn value={v} onSave={nv => record(a, i + 1, nv)} /> : v == null ? '—' : fmt(Number(v), 2)}</td>; })}</tr></tbody></table></div>
+              {(weekly.get(a.id) || []).length > 0 && <div style={{ marginTop: 10 }}><b>Weekly work behind this activity</b> <span className="mini">from the weekly tracker · evidence only, it does not change the score</span>
+                <div className="tw"><table className="t"><thead><tr><th>Task</th><th>Owner</th><th>Status</th><th className="n">Done</th><th>Last week</th><th /></tr></thead>
+                  <tbody>{(weekly.get(a.id) || []).sort((x, y) => String(y.last_week || '').localeCompare(String(x.last_week || ''))).map(t => <tr key={t.id}><td>{t.title}<div className="mini">{t.tracker_ref}</div></td><td className="mini">{t.owner_name || '—'}</td><td className="mini">{t.status || '—'}</td><td className="n mini">{t.pct != null ? `${Math.round(Number(t.pct))}%` : '—'}</td><td className="mini">{t.last_week || '—'}</td><td>{t.state === 'confirmed' ? <Pill tone="good">linked</Pill> : <Pill>suggested</Pill>}</td></tr>)}</tbody></table></div></div>}
               {canRecord(a) && <div className="mini">Type the achievement for a month and press Enter or leave the box. Months that have not started yet cannot be recorded.</div>}</td></tr>}
           </Fragment>; })}
       </Fragment>)}</tbody></table></div>}
