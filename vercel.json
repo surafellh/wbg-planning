@@ -1,4 +1,11 @@
 {
   "git": { "deploymentEnabled": false },
-  "rewrites": [{ "source": "/(.*)", "destination": "/index.html" }]
+  "redirects": [
+    { "source": "/((?!planning|assets).*)", "destination": "/planning/$1", "permanent": false }
+  ],
+  "rewrites": [
+    { "source": "/planning/assets/:path*", "destination": "/assets/:path*" },
+    { "source": "/planning/:path*", "destination": "/index.html" },
+    { "source": "/(.*)", "destination": "/index.html" }
+  ]
 }

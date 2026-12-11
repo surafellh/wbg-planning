@@ -110,7 +110,7 @@ function Shell() {
   const ok = (cond: boolean, el: ReactNode) => cond ? el : <Navigate to="/today" replace />;
   return <div className={'shell win-' + win}>
     <aside className={'side' + (side ? ' open' : '')}>
-      <div className="brand"><span>WBG</span>Planning<span className="sp" /><Bell /></div>
+      <div className="brand"><span>WBG</span>Planning<span className="sp" /><a href="/" title="Back to the weekly tracker" style={{ fontSize: 12, marginRight: 8, color: 'inherit', textDecoration: 'underline' }}>Weekly tracker ↩</a><Bell /></div>
       <div style={{ padding: '0 10px 8px' }}><Search /></div>
       {wins.length > 1 && <div className="winsw" role="tablist" aria-label="Window">{wins.map(([k, l]) => <button key={k} role="tab" aria-selected={win === k} className={win === k ? 'on' : ''} onClick={() => go(k)}>{l}</button>)}</div>}
       <nav aria-label="Main">{groups.map((g, gi) => <div key={gi} className="navg">{g.label && <div className="navl">{g.label}</div>}{g.items.map(it => <NavLink key={it.to} to={it.to} className={({ isActive }) => 'mod' + (isActive || (it.to === '/strategy' && loc.pathname.startsWith('/goals')) || (it.to === '/insights/map' && loc.pathname === '/insights/alignment') || (it.to === '/insights/people' && loc.pathname === '/insights/people-work') ? ' on' : '')}><Ico d={it.icon} /><span>{it.label}</span>{it.badge ? <i className="cnt">{it.badge}</i> : null}</NavLink>)}</div>)}</nav>
