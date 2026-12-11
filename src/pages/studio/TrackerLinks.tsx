@@ -36,9 +36,17 @@ export function TrackerLinks() {
     if (!f) return; setBusy(true);
     try {
       const rows = JSON.parse(await f.text()); if (!Array.isArray(rows)) throw new Error('The file must be the tracker export (a list of tasks).');
-      const { data, error } = await sb.rpc('import_tracker_tasks', { rows }); if (error) throw new Error(error.message);
-      const r = data as any; await reload(['tracker_task_links']);
-      toast(`Loaded ${r.demo} tasks into Demo and ${r.live} into Live; ${r.suggested} matches suggested${r.skipped_units?.length ? `. Not loaded (no unit here): ${r.skipped_units.join(', ')}` : ''}`);
+      let demo = 0; const skipped = new Set<string>(); const codes = new Set<string>();
+      for (let i = 0; i < rows.length; i += 150) {
+        toast(`Loading tasks ${Math.min(i + 150, rows.length)} of ${rows.length}…`);
+        const { data, error } = await sb.rpc('import_tracker_tasks', { rows: rows.slice(i, i + 150) }); if (error) throw new Error(error.message);
+        demo += (data as any).demo; ((data as any).skipped_units || []).forEach((u: string) => skipped.add(u));
+      }
+      rows.forEach((r: any) => { if (!skipped.has(r.u)) codes.add(r.u); });
+      const byCode = new Map(db.org_units.map((o: Row) => [o.code, o.id]));
+      let sug = 0; for (const c of codes) { const id = byCode.get(c); if (!id) continue; const { data } = await sb.rpc('suggest_tracker_links', { unit: id, sp: 'demo' }); sug += Number(data) || 0; }
+      await reload(['tracker_task_links']);
+      toast(`Loaded ${demo} tasks into Demo; ${sug} matches suggested${skipped.size ? `. Not loaded (no unit here): ${[...skipped].join(', ')}` : ''}`);
     } catch (e: any) { toast('Not loaded: ' + e.message); }
     setBusy(false); if (fileRef.current) fileRef.current.value = '';
   };
@@ -55,7 +63,7 @@ export function TrackerLinks() {
       {mayEdit && <><button className="btn" disabled={busy} onClick={refresh} title="Match the tasks that are not linked yet to activities again">Refresh matches</button>
         <button className="btn pri" disabled={busy} onClick={confirmAll} title="Confirm every suggestion with a match of 50% or more">Confirm matches ≥ 50%</button></>}
       {admin && <><input ref={fileRef} type="file" accept=".json,application/json" style={{ display: 'none' }} onChange={e => upload(e.target.files?.[0])} />
-        <button className="btn" disabled={busy} onClick={() => fileRef.current?.click()} title="Group Strategy: load the tracker export (all units, Demo and Live)">Upload tracker tasks</button></>}</Cmd>
+        <button className="btn" disabled={busy} onClick={() => fileRef.current?.click()} title="Group Strategy: load the tracker export into Demo (Live gets a unit's tasks when the unit is loaded)">Upload tracker tasks</button></>}</Cmd>
     {!tasks.length ? <Empty>No tracker tasks loaded for this unit yet.</Empty> : !list.length ? <Empty>Nothing here.</Empty> :
     <div className="tw"><table className="t"><thead><tr><th>Tracker task</th><th>Owner</th><th className="n">Done</th><th>ERP activity</th><th /></tr></thead>
       <tbody>{list.map(t => { const s = sugg.get(t.id) as { a: Row; score: number } | null | undefined; const cur = t.activity_line_id || s?.a?.id || '';

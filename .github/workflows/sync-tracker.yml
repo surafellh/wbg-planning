@@ -1,0 +1,33 @@
+name: Sync weekly tracker tasks
+# Copies the latest state of every weekly tracker task into the Planning app (Demo; Live for units already loaded),
+# then suggests the monthly activity each task delivers. The shared secret is the repo secret SYNC_TOKEN.
+on:
+  schedule:
+    - cron: '15 3,9,15 * * *'   # three times a day (UTC)
+  workflow_dispatch:
+env:
+  TRACKER_URL: https://rsjarxtfosynnzbxuvht.supabase.co
+  TRACKER_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InJzamFyeHRmb3N5bm56Ynh1dmh0Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTEzNjQwMDcsImV4cCI6MjEwNjk0MDAwN30.1qzs4jYy1uK531lUDworkSMRpYnwNIuV34lCjax9w_s
+  PLANNING_URL: https://wvvrntgktelzxggmhkiz.supabase.co
+  PLANNING_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Ind2dnJudGdrdGVsenhnZ21oa2l6Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTMzNjI3NzQsImV4cCI6MjEwODkzODc3NH0.LK-Vpr9flQGzferDhMzcp_AZyIhur1_Wo_eb02cbAU4
+  SYNC_TOKEN: ${{ secrets.SYNC_TOKEN }}
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Copy tasks and suggest links
+        run: |
+          set -euo pipefail
+          call() { # url key function json
+            curl -sS --fail-with-body --max-time 90 "$1/rest/v1/rpc/$3" -H "apikey: $2" -H "Authorization: Bearer $2" -H 'Content-Type: application/json' -d "$4"
+          }
+          rows=$(call "$TRACKER_URL" "$TRACKER_KEY" export_tasks_for_planning "$(jq -nc --arg t "$SYNC_TOKEN" '{token:$t}')")
+          total=$(echo "$rows" | jq 'length'); echo "tracker tasks: $total"
+          [ "$total" -gt 0 ]
+          echo "$rows" | jq -c '. as $a | [range(0; length; 150)] | map($a[.:.+150])[]' | while read -r chunk; do
+            call "$PLANNING_URL" "$PLANNING_KEY" import_tracker_tasks_scheduled "$(jq -nc --arg t "$SYNC_TOKEN" --argjson r "$chunk" '{token:$t, rows:$r}')" | jq -c '{demo, live}'
+          done
+          for u in $(echo "$rows" | jq -r '[.[].u] | unique | .[]'); do
+            m=$(call "$PLANNING_URL" "$PLANNING_KEY" sync_suggest "$(jq -nc --arg t "$SYNC_TOKEN" --arg u "$u" '{token:$t, unit_code:$u}')" || echo "failed")
+            echo "$u matched: $m"
+          done
