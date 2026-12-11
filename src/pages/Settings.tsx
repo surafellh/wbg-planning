@@ -64,7 +64,7 @@ function TempPassword({ pos, onClose }: { pos: Row; onClose: () => void }) {
   const { reload } = useData(); const [busy, setBusy] = useState(false); const [res, setRes] = useState<Row | null>(null); const [err, setErr] = useState<string | null>(null);
   async function go() { setBusy(true); setErr(null); const { data, error } = await sb.functions.invoke('admin-users', { body: { position_id: pos.id } });
     if (error || data?.error) { let m = data?.error || error?.message; try { const b = await (error as any)?.context?.json?.(); if (b?.error) m = b.error; } catch { /* keep m */ } setErr(m || 'Could not set the password.'); } else { setRes(data); await reload(['positions', 'profiles']); } setBusy(false); }
-  const msg = res ? `WBG Planning sign-in\nLink: ${location.origin}\nEmail: ${res.email}\nTemporary password: ${res.password}\nYou will be asked to choose your own password after signing in.` : '';
+  const msg = res ? `WBG Planning sign-in\nLink: ${location.origin}/planning/\nEmail: ${res.email}\nTemporary password: ${res.password}\nYou will be asked to choose your own password after signing in.` : '';
   return <Modal title={`Sign-in help · ${pos.holder_name || pos.title}`} onClose={onClose}>
     {!res ? <><p>Sets a <b>temporary password</b> for <b>{pos.email}</b>. If there is no account yet, it is created with the email already confirmed, and the position is linked. At the first sign-in they must choose their own password.</p>
       <p className="note">Any password they had before stops working. Share the temporary password privately (phone, Telegram, in person).</p>

@@ -9,8 +9,8 @@ export default function Login({ session, onDone, temp }: { session: any; onDone?
     e.preventDefault(); setBusy(true); setMsg(null);
     let r: any;
     if (mode === 'in') r = await sb.auth.signInWithPassword({ email, password: pw });
-    if (mode === 'up') { r = await sb.auth.signUp({ email, password: pw, options: { data: { full_name: name }, emailRedirectTo: location.origin } }); if (!r.error) setMsg(r.data.session ? 'Account created.' : 'Check your email to confirm your account, then sign in.'); }
-    if (mode === 'forgot') { r = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin }); if (!r.error) setMsg('If that email has an account, a reset link is on its way.'); }
+    if (mode === 'up') { r = await sb.auth.signUp({ email, password: pw, options: { data: { full_name: name }, emailRedirectTo: location.origin + '/planning' } }); if (!r.error) setMsg(r.data.session ? 'Account created.' : 'Check your email to confirm your account, then sign in.'); }
+    if (mode === 'forgot') { r = await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + '/planning' }); if (!r.error) setMsg('If that email has an account, a reset link is on its way.'); }
     if (mode === 'reset') { r = await sb.auth.updateUser({ password: pw, data: { must_change_password: false } }); if (!r.error) { setMsg('Password changed.'); history.replaceState(null, '', '/'); onDone?.(); } }
     if (r?.error) setMsg(r.error.message);
     setBusy(false);

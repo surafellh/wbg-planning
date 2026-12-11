@@ -7,4 +7,4 @@ import { installTips } from './lib/tips';
 
 installTips();
 
-createRoot(document.getElementById('root')!).render(<StrictMode><BrowserRouter><App /></BrowserRouter></StrictMode>);
+createRoot(document.getElementById('root')!).render(<StrictMode><BrowserRouter basename="/planning"><App /></BrowserRouter></StrictMode>);
