@@ -243,3 +243,26 @@ export function readErpExport(buf: ArrayBuffer, db: { org_units: R[]; positions:
   return { org_units: newOrgs.sort((a, b) => order[a.kind] - order[b.kind]).map(o => ({ id: o.id, name: o.name, kind: o.kind, unit_id: o.unit_id, parent_id: o.parent_id, erp_name: o.erp_name })),
     positions: newPos.map(({ email, ...p }) => p), emails: [...posEmail].map(([id, email]) => ({ id, email })), objectives, key_results, activity_plan_lines, summary };
 }
+
+/** Keep only one unit's part of an import: its own level, and the departments and divisions below it when asked.
+ *  Parents that are not in the app yet are dropped so the load never points at a missing objective. */
+export function scopeImport(pre: ErpImport, unitId: string, below: boolean, db: { org_units: R[]; objectives: R[] }): ErpImport {
+  const orgs = new Set<string>([unitId]);
+  if (below) { db.org_units.forEach(o => o.unit_id === unitId && orgs.add(o.id)); pre.org_units.forEach(o => o.unit_id === unitId && orgs.add(o.id)); }
+  const known = new Set(db.objectives.map(o => o.id));
+  const mine = pre.objectives.filter(o => o.unit_id === unitId && orgs.has(o.org_unit_id));
+  const have = new Set([...known, ...mine.map(o => o.id)]);
+  const objectives = mine.map(o => o.parent_objective_id && !have.has(o.parent_objective_id) ? { ...o, parent_objective_id: null, weight_to_parent: null } : o);
+  const oid = new Set(objectives.map(o => o.id));
+  const key_results = pre.key_results.filter(k => oid.has(k.objective_id));
+  const activity_plan_lines = pre.activity_plan_lines.filter(a => a.unit_id === unitId && orgs.has(a.org_unit_id));
+  const used = new Set<string>([...objectives, ...key_results, ...activity_plan_lines].map(x => x.owner_position_id).filter(Boolean));
+  const positions = pre.positions.filter(p => p.unit_id === unitId && used.has(p.id));
+  const org_units = below ? pre.org_units.filter(o => o.unit_id === unitId) : [];
+  const emails = pre.emails.filter(e => used.has(e.id));
+  const summary = { ...pre.summary, objectives: objectives.length, key_results: key_results.length, activities: activity_plan_lines.length,
+    activities_with_owner: activity_plan_lines.filter(a => a.owner_position_id).length, activities_with_kr: activity_plan_lines.filter(a => a.key_result_id).length,
+    activities_with_actual: activity_plan_lines.filter(a => a.actual_monthly.some((x: any) => x != null)).length,
+    new_departments: org_units.length, new_people: positions.length, people: used.size, people_with_email: emails.length };
+  return { org_units, positions, emails, objectives, key_results, activity_plan_lines, summary };
+}

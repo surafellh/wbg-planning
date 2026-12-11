@@ -1,7 +1,7 @@
-import { readErpExport, type ErpImport } from '../lib/erpImport';
+import { readErpExport, scopeImport, type ErpImport } from '../lib/erpImport';
 import { resultRule } from '../lib/calc';
 import { TransferModal } from './studio/Transfer';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useData, useSave, byId, ROLE_NAME, CAPS, type Row } from '../lib/data';
 import { sb, SPACE } from '../lib/supabase';
 import { Page, NumIn, Pill, Modal } from '../lib/ui';
@@ -110,13 +110,15 @@ export function SettingsPeople() {
 
 const ORDER = ['org_units', 'positions', 'group_pillars', 'group_goals', 'unit_pillars', 'unit_goals', 'objectives', 'key_results', 'kr_targets', 'check_ins', 'projects', 'plan_lines', 'actuals', 'cash_items', 'cash_values', 'activity_plan_lines', 'funds', 'need_priority', 'plan_status', 'kpis', 'kpi_values'];
 /** Refresh OKRs, key results and activity progress in Live from the ERP "OKR and Operating Plan" Excel export. */
-function ErpRefresh() {
-  const { reload, db } = useData(); const [log, setLog] = useState<string[]>([]); const [busy, setBusy] = useState(false); const [pre, setPre] = useState<ErpImport | null>(null);
+export function ErpRefresh({ unitScope }: { unitScope?: string } = {}) {
+  const { reload, db } = useData(); const [log, setLog] = useState<string[]>([]); const [busy, setBusy] = useState(false); const [raw, setRaw] = useState<ErpImport | null>(null); const [below, setBelow] = useState(false);
+  const pre = useMemo(() => raw && unitScope && db ? scopeImport(raw, unitScope, below, db) : raw, [raw, unitScope, below, db]);
+  const unitName = unitScope ? byId(db?.org_units || [], unitScope)?.name : null;
   async function read(file: File) {
-    setBusy(true); setLog([]); setPre(null);
+    setBusy(true); setLog([]); setRaw(null);
     try {
       const { data: known } = await sb.from('known_people').select('email,full_name');
-      setPre(readErpExport(await file.arrayBuffer(), { org_units: db!.org_units, positions: db!.positions, known: known || [] }, SPACE));
+      setRaw(readErpExport(await file.arrayBuffer(), { org_units: db!.org_units, positions: db!.positions, known: known || [] }, SPACE));
     } catch (e: any) { setLog(['Could not read the file — ' + e.message]); }
     setBusy(false);
   }
@@ -124,9 +126,9 @@ function ErpRefresh() {
     if (!pre) return; setBusy(true); setLog([]); const add = (m: string) => setLog(l => [...l, m]);
     try {
       const put = async (t: string, rows: Row[]) => { let n = 0; for (let i = 0; i < rows.length; i += 250) {
-        const { data, error } = await sb.rpc('import_rows', { tbl: t, rows: rows.slice(i, i + 250) });
+        const { data, error } = unitScope ? await sb.rpc('import_unit_rows', { tbl: t, rows: rows.slice(i, i + 250), unit: unitScope, below }) : await sb.rpc('import_rows', { tbl: t, rows: rows.slice(i, i + 250) });
         if (error) throw new Error(`${t}: ${error.message}`); n += data as number; } add(`${t}: ${n} rows`); };
-      await put('org_units', pre.org_units); await put('positions', pre.positions);
+      if (pre.org_units.length) await put('org_units', pre.org_units); if (pre.positions.length || !unitScope) await put('positions', pre.positions);
       for (const e of pre.emails) await sb.from('positions').update({ email: e.email }).eq('id', e.id).is('email', null);
       if (pre.emails.length) add(`emails linked: ${pre.emails.length}`);
       // a person's objective that now sits under a unified organisation objective stays there (the ERP knows only its own cascade)
@@ -141,14 +143,16 @@ function ErpRefresh() {
         return { ...r, actual_monthly: Array.from({ length: 12 }, (_, i) => { const v = (r.actual_monthly || [])[i]; return v != null && Number(v) !== 0 ? v : h[i] ?? v ?? null; }) }; });
       await put('activity_plan_lines', acts);
       // key results with activities are measured by them; weights at every level are set again from the ERP weights
-      for (const f of ['link_kr_activities', 'rebalance_weights']) { const { error } = await sb.rpc(f, { sp: SPACE }); if (error) throw new Error(`${f}: ${error.message}`); }
+      for (const f of ['link_kr_activities', 'rebalance_weights']) { const { error } = await sb.rpc(f, { sp: SPACE }); if (error) { if (unitScope) add(`${f}: skipped (${error.message})`); else throw new Error(`${f}: ${error.message}`); } }
       add('Key results linked to their activities; weights set at every level');
-      add(`Done. ${SPACE === 'live' ? 'Live' : 'Demo'} now has this export.`); setPre(null); await reload();
+      add(unitScope ? `Done. ${unitName} is loaded into ${SPACE === 'live' ? 'Live' : 'Demo'}.` : `Done. ${SPACE === 'live' ? 'Live' : 'Demo'} now has this export.`); setRaw(null); await reload();
     } catch (e: any) { add('Stopped — ' + e.message); }
     setBusy(false);
   }
   const s = pre?.summary;
-  return <div className="card stack"><h2>Refresh from the ERP export</h2>
+  return <div className="card stack"><h2>{unitScope ? `Load ${unitName} from the ERP export` : 'Refresh from the ERP export'}</h2>
+    {unitScope && <label className="row" style={{ gap: 8 }}><input type="checkbox" checked={below} disabled={busy} onChange={e => setBelow(e.target.checked)} /> Also load the departments and divisions below {unitName}. Off: only {unitName}'s own level.</label>}
+    {unitScope && <p className="note">Only the part that belongs to <b>{unitName}</b> is loaded; nothing of other units is read into the app or changed. Loading a newer export later updates the same rows.</p>}
     <p className="note">Choose the ERP "OKR and Operating Plan" Excel export. OKRs, key results and activities (with their monthly plan and recorded progress) go into <b>{SPACE === 'live' ? 'Live' : 'Demo'}</b>, the view you are in now; the other view is not touched. Loading a newer export updates the same rows.</p>
     <input type="file" accept=".xlsx" disabled={busy} onChange={e => e.target.files?.[0] && read(e.target.files[0])} />
     {busy && <p>Working… keep this page open.</p>}
@@ -158,7 +162,7 @@ function ErpRefresh() {
       <div className="tile"><div className="tv">{s.activities}</div><div className="tl">Activities</div><div className="t2">{s.activities_with_actual} with progress · {s.activities_with_owner} with an owner</div></div>
       <div className="tile"><div className="tv">{s.people}</div><div className="tl">People with OKRs or activities</div><div className="t2">{s.people_with_email} have an email · {s.new_people} new · {s.new_departments} new departments</div></div></div>
       <p className="note">People without an email cannot see their OKRs yet: add their company email in People &amp; access.</p>
-      <button className="btn pri" disabled={busy} onClick={load}>Load into {SPACE === 'live' ? 'Live' : 'Demo'}</button></>}
+      <button className="btn pri" disabled={busy || (!!unitScope && !s.objectives && !s.activities)} onClick={load}>Load into {SPACE === 'live' ? 'Live' : 'Demo'}</button></>}
     {log.length > 0 && <div className="tw"><table className="t"><tbody>{log.map((l, i) => <tr key={i}><td>{l}</td></tr>)}</tbody></table></div>}
   </div>;
 }
