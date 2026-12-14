@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { sb, fetchAll } from './supabase';
+import { sb, fetchAll, fetchAllRpc } from './supabase';
 import { setCalendar, lineScope, type LineScope } from './calc';
 
 export const TABLES = ['org_units', 'positions', 'profiles', 'app_settings', 'group_pillars', 'group_goals', 'unit_pillars', 'unit_goals', 'objectives', 'key_results', 'kr_targets', 'kr_plan_links', 'check_ins',
@@ -53,6 +53,9 @@ export function DataProvider({ user, children }: { user: any; children: ReactNod
       const opt = (t: string) => (OPTIONAL_TABLES as readonly string[]).includes(t);
       const missing: string[] = [];
       const got = await Promise.all(list.map(t => opt(t) ? fetchAll(t, ORDER[t] || 'id').catch(() => { missing.push(t); return [] as Row[]; }) : fetchAll(t, ORDER[t] || 'id')));
+      // Activities of other people that I may not open still count in scores: the database sends them without names, owners or budgets.
+      const ai = list.indexOf('activity_plan_lines');
+      if (ai >= 0) { const extra = await fetchAllRpc('activity_lines_scoring').catch(() => [] as Row[]); const have = new Set((got[ai] as Row[]).map(a => a.id)); got[ai] = [...(got[ai] as Row[]), ...extra.filter(a => !have.has(a.id)).map(a => ({ ...a, _hidden: true }))]; }
       setDb(prev => {
         const next: any = { ...(prev || {}) };
         list.forEach((t, i) => { next[t] = got[i]; });
@@ -149,7 +152,7 @@ export function useWindows() {
   const studioAdmin = has('studio_admin', ['super_admin', 'group_strategy']);
   const wp = db?.settings.work_pages || {}; const work = (k: string) => !wp[k] || (wp[k] as string[]).includes(role);
   const full = has('insights', ['super_admin', 'group_strategy', 'executive', 'unit_head', 'planning_head', 'finance', 'dept_head', 'div_head']);
-  return { work, fullInsights: full, insights: full || moduleOn(db, 'member_insights'), insightsAll: has('insights', ['super_admin', 'group_strategy', 'executive', 'unit_head', 'planning_head', 'finance', 'dept_head', 'div_head']), studio: has('studio', ['super_admin', 'group_strategy', 'planning_head', 'finance', 'unit_head', 'dept_head', 'div_head']), studioAdmin, item: (k: string) => (k === 'projects' && !moduleOn(db, 'projects') ? false : studioAdmin || item(k)) };
+  return { work, fullInsights: full, insights: full || moduleOn(db, 'member_insights'), insightsAll: has('insights', ['super_admin', 'group_strategy', 'executive', 'unit_head', 'planning_head', 'finance', 'dept_head', 'div_head']), studio: has('studio', ['super_admin', 'group_strategy', 'planning_head', 'finance', 'unit_head', 'dept_head', 'div_head']), studioAdmin, audit: studioAdmin || ['unit_head', 'planning_head'].includes(role), item: (k: string) => (k === 'projects' && !moduleOn(db, 'projects') ? false : studioAdmin || item(k)) };
 }
 /** Who may enter financial actuals: the roles set in Studio → Configuration → Access (default Finance, planners, Group) plus members of the organisations chosen there (e.g. the Finance department). */
 export function canEnterActuals(db: DB | null, me: Row | null, role: string) {
@@ -182,8 +185,8 @@ export function posName(db: DB, id: any) { const p = byId(db.positions, id); ret
  *  everything below it. Unit heads and planning heads: their whole unit. Group Strategy, system admin and top management: any unit (the one picked). */
 export function visiblePositionIds(db: DB, me: Row, role: string, unit?: string | null): Set<string> {
   if (['super_admin', 'group_strategy', 'executive'].includes(role)) { const u = unit || me.unit_id; return new Set(db.positions.filter(p => p.unit_id === u).map(p => p.id).concat(me.id)); }
-  if (['unit_head', 'planning_head'].includes(role)) return new Set(db.positions.filter(p => p.unit_id === me.unit_id).map(p => p.id).concat(me.id));
-  if (['dept_head', 'div_head', 'finance'].includes(role)) {
+  if (['unit_head', 'planning_head', 'finance'].includes(role)) return new Set(db.positions.filter(p => p.unit_id === me.unit_id).map(p => p.id).concat(me.id));
+  if (['dept_head', 'div_head'].includes(role)) {
     const ids = new Set<string>([me.org_unit_id]); let grew = true;
     while (grew) { grew = false; db.org_units.forEach(u => { if (u.parent_id && ids.has(u.parent_id) && !ids.has(u.id)) { ids.add(u.id); grew = true; } }); }
     return new Set(db.positions.filter(p => ids.has(p.org_unit_id)).map(p => p.id).concat(me.id));

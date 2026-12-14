@@ -42,7 +42,7 @@ export const GENERAL_GUIDES: Guide[] = [
         <li><b>Connect weekly tracker tasks to activities</b> — Studio › Start here › <L to="/studio/tracker-links">Tracker links</L>.</li>
         <li><b>Agree what a person is measured on</b> — Studio › Performance › <L to="/studio/scorecards">Scorecards</L>.</li>
         <li><b>Give someone access, or help them sign in</b> — Studio › System › <L to="/studio/people">People &amp; access</L> (admins only).</li>
-        <li><b>Undo a mistake or see who changed what</b> — Studio › System › <L to="/studio/audit">Audit log &amp; undo</L> (admins only).</li>
+        <li><b>Undo a mistake or see who changed what</b> — Studio › System › <L to="/studio/audit">Changes &amp; undo</L> (Group Strategy sees every unit; unit heads and planning heads see their own unit).</li>
         <li><b>Change my name or password</b> — <L to="/profile">My profile</L> (click your name at the bottom of the left menu).</li>
       </ul>
       <p className="note">If a link takes you back to Today, you do not have access to that page.</p>
@@ -294,9 +294,10 @@ export const PAGE_QA: Record<string, { name: string; qa: QA }> = {
     ['What does it do?', 'Downloads everything as one file, and can put it back if something goes wrong.'],
     ['Is restoring safe?', 'It replaces current data. Take a fresh backup first and ask the admin if unsure.'],
   ] },
-  '/studio/audit': { name: 'Audit log & undo', qa: [
-    ['What is it?', 'A record of every change: who, when, what.'],
+  '/studio/audit': { name: 'Changes & undo', qa: [
+    ['What is it?', 'A record of changes: who, when, what. Unit heads and planning heads see their own unit; Group Strategy sees every unit.'],
     ['How do I undo?', 'Find the change and press Undo. Redo puts it back.'],
+    ['Why is there no Undo on a change to who holds a position?', 'Access is never changed from here. Use People & access.'],
   ] },
 };
 

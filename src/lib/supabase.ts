@@ -20,6 +20,18 @@ export async function fetchAll(table: string, order = 'id'): Promise<any[]> {
   return out;
 }
 
+/** Read a whole set-returning database function (pages of 1000 rows). */
+export async function fetchAllRpc(fn: string): Promise<any[]> {
+  const out: any[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await sb.rpc(fn).range(from, from + 999);
+    if (error) throw new Error(`${fn}: ${error.message}`);
+    out.push(...((data as any[]) || []));
+    if (!data || (data as any[]).length < 1000) break;
+  }
+  return out;
+}
+
 export async function must<T>(p: PromiseLike<{ data: T; error: any }>): Promise<T> {
   const { data, error } = await p;
   if (error) throw new Error(error.message);

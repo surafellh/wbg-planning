@@ -27,7 +27,7 @@ export function TrackerLinks() {
   const [show, setShow] = useState<'todo' | 'confirmed' | 'none'>('todo');
   const [month, setMonth] = useState('all'); const [week, setWeek] = useState('all');
   const mayEdit = can('editPlan');
-  const acts = useMemo(() => !db || !unit ? [] : db.activity_plan_lines.filter(a => a.unit_id === unit && isPlanActivity(a) && !byId(db.positions, a.owner_position_id)?.okr_excluded), [db, unit]);
+  const acts = useMemo(() => !db || !unit ? [] : db.activity_plan_lines.filter(a => a.unit_id === unit && !a._hidden && isPlanActivity(a) && !byId(db.positions, a.owner_position_id)?.okr_excluded), [db, unit]);
   const tasks: Row[] = useMemo(() => !db || !unit ? [] : (db.tracker_task_links || []).filter((t: Row) => t.unit_id === unit), [db, unit]);
   const sugg = useMemo(() => db ? new Map(tasks.filter(t => t.state !== 'confirmed' && t.state !== 'rejected' && t.state !== 'no_match').map(t => [t.id, suggest(db, t, acts)])) : new Map(), [db, tasks, acts]);
   if (!db) return null;

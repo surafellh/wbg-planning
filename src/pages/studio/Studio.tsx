@@ -223,25 +223,31 @@ export function Framework() {
 
 /* ---------- Audit log ---------- */
 export function Audit() {
-  const { db } = useData(); const [rows, setRows] = useState<Row[]>([]); const [tbl, setTbl] = useState(''); const [err, setErr] = useState<string | null>(null);
-  useEffect(() => { let q = sb.from('audit_log').select('*').order('at', { ascending: false }).limit(300); if (tbl) q = q.eq('table_name', tbl); q.then(({ data, error }) => { if (error) setErr(error.message); else setRows(data || []); }); }, [tbl]);
+  const { db, role, units, me } = useData(); const [rows, setRows] = useState<Row[]>([]); const [tbl, setTbl] = useState(''); const [uSel, setUSel] = useState(''); const [err, setErr] = useState<string | null>(null);
+  const admin = role === 'super_admin' || role === 'group_strategy';
+  const myUnit = units.find(u => u.id === me?.unit_id);
+  useEffect(() => { let q = sb.from('audit_log').select('*').order('at', { ascending: false }).limit(300); if (tbl) q = q.eq('table_name', tbl); if (admin ? uSel : me?.unit_id) q = q.eq('unit_id', admin ? uSel : me?.unit_id); q.then(({ data, error }) => { if (error) setErr(error.message); else setRows(data || []); }); }, [tbl, uSel, admin, me?.unit_id]);
   if (!db) return null;
   const who = (u: string) => db.profiles.find(p => p.id === u)?.full_name || db.profiles.find(p => p.id === u)?.email || 'system';
   const label = (r: Row) => { const d = r.new_data || r.old_data || {}; return d.text || d.title || d.name || d.holder_name || d.item || d.status || r.row_id; };
   const diff = (r: Row) => { if (r.action !== 'UPDATE' || !r.old_data || !r.new_data) return ''; return Object.keys(r.new_data).filter(k => !['updated_at', 'created_at'].includes(k) && JSON.stringify(r.new_data[k]) !== JSON.stringify(r.old_data[k])).slice(0, 4).map(k => `${k}: ${String(JSON.stringify(r.old_data[k])).slice(0, 30)} → ${String(JSON.stringify(r.new_data[k])).slice(0, 30)}`).join(' · '); };
   const save = useSave();
+  /** Access and organisation changes are never undone from here; they are changed in People & access. */
+  const locked = (r: Row) => ['plan_status', 'positions', 'org_units', 'profiles'].includes(r.table_name);
   async function undo(r: Row, redo = false) {
+    if (locked(r)) return;
     const snap = redo ? r.new_data : r.old_data; let error: any = null;
     if (!redo && r.action === 'INSERT') ({ error } = await sb.from(r.table_name).delete().eq('id', r.row_id));
     else if (redo && r.action === 'DELETE') ({ error } = await sb.from(r.table_name).delete().eq('id', r.row_id));
     else if (snap) ({ error } = await sb.rpc('restore_row', { tbl: r.table_name, r: snap }));
     await save(() => Promise.resolve({ error }) as any, [r.table_name], error ? undefined : redo ? 'Redone' : 'Undone'); setTbl(x => x);
   }
-  return <Page title="Audit log" desc="Every change to objectives, key results, plans, approvals, scorecards and positions — who, when, what — with undo and redo." help={<p><b>Undo</b> puts a row back exactly as it was before that change (an added row is removed, a deleted row comes back). <b>Redo</b> re-applies the change. Undo and redo are themselves recorded here.</p>}>
-    <Cmd right={<select value={tbl} onChange={e => setTbl(e.target.value)} aria-label="Table"><option value="">All tables</option>{['objectives', 'key_results', 'plan_lines', 'plan_status', 'rescopes', 'scorecards', 'positions', 'unit_goals', 'unit_pillars', 'deliverables'].map(t => <option key={t}>{t}</option>)}</select>} />
+  const tables = ['objectives', 'key_results', 'plan_lines', 'plan_status', 'rescopes', 'scorecards', 'unit_goals', 'unit_pillars', 'deliverables', ...(admin ? ['positions'] : [])];
+  return <Page title="Changes & undo" desc={admin ? 'Every change to objectives, key results, plans, approvals and scorecards (and to who holds which position) — who, when, what — with undo and redo.' : `Changes made in ${myUnit?.name || 'your unit'} — who, when, what — with undo and redo.`} help={<><p><b>Who sees what:</b> Group Strategy and the system admin see every unit. Unit heads and planning heads see only the changes made in their own unit. Everyone else does not see this page.</p><p><b>Undo</b> puts a row back exactly as it was before that change (an added row is removed, a deleted row comes back). <b>Redo</b> re-applies the change. Undo and redo are themselves recorded here.</p><p><b>Access changes</b> (who holds which position, roles, sign-in links) are shown to Group Strategy for reference but can never be undone from here. Change them in People &amp; access.</p></>}>
+    <div className="cmdbar"><span className="sp" />{admin && <select value={uSel} onChange={e => setUSel(e.target.value)} aria-label="Unit"><option value="">All units</option>{units.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}</select>}<select value={tbl} onChange={e => setTbl(e.target.value)} aria-label="Table"><option value="">All tables</option>{tables.map(t => <option key={t}>{t}</option>)}</select></div>
     {err ? <div className="banner bad">{err}</div> : !rows.length ? <Empty>No changes recorded yet.</Empty> : <div className="tw"><table className="t"><thead><tr><th>When</th><th>Who</th><th>What</th><th>Item</th><th>Change</th><th /></tr></thead><tbody>
       {rows.map(r => <tr key={r.id}><td className="mini">{String(r.at).slice(0, 16).replace('T', ' ')}</td><td>{who(r.by_user)}</td><td><Pill tone={r.action === 'DELETE' ? 'bad' : r.action === 'INSERT' ? 'good' : 'none'}>{r.action.toLowerCase()}</Pill> <span className="mini">{r.table_name}</span></td><td>{String(label(r)).slice(0, 80)}</td><td className="mini">{diff(r)}</td>
-        <td>{r.table_name !== 'plan_status' && <div className="row" style={{ flexWrap: 'nowrap' }}><button className="btn sm" onClick={() => undo(r)}>Undo</button><button className="btn sm" onClick={() => undo(r, true)}>Redo</button></div>}</td></tr>)}
+        <td>{locked(r) ? (r.table_name === 'plan_status' ? null : <span className="mini" title="Access changes are made in People & access">view only</span>) : <div className="row" style={{ flexWrap: 'nowrap' }}><button className="btn sm" onClick={() => undo(r)}>Undo</button><button className="btn sm" onClick={() => undo(r, true)}>Redo</button></div>}</td></tr>)}
     </tbody></table></div>}
   </Page>;
 }
