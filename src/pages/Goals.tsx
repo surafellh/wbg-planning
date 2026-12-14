@@ -80,7 +80,7 @@ export function KrRow({ k, p, onOpen, color }: { k: Row; p: Period; onOpen: (id:
 export function WeightChip({ w, of }: { w: number; of: string }) { return <span className="wchip" data-tip={`Carries ${fmt(w)}% of ${of}`}><i><b style={{ width: Math.min(100, w) + '%' }} /></i>{fmt(w)}% of {of}</span>; }
 export function ObjCard({ o, p, onKr, depth = 0, extra }: { o: Row; p: Period; onKr: (id: string) => void; depth?: number; extra?: (o: Row) => React.ReactNode }) {
   const { db, line } = useData(); const [open, setOpen] = useState(depth < 1); if (!db) return null;
-  const ks = krsOf(db, o.id); const kids = childObjectives(db, o.id).concat(db.objectives.filter(c => c.parent_kr_id && c.status !== 'Archived' && ks.some(k => k.id === c.parent_kr_id))).filter(c => !line || line.objs.has(c.id));
+  const ks = krsOf(db, o.id); const kids = childObjectives(db, o.id).concat(db.objectives.filter(c => c.parent_kr_id && c.status !== 'Archived' && ks.some(k => k.id === c.parent_kr_id))).filter(c => !(c.level === 'individual' && c.owner_position_id && c.owner_position_id === o.owner_position_id)).filter(c => !line || line.objs.has(c.id));
   const org = byId(db.org_units, o.org_unit_id); const st = objState(db, o, p); const below = o.parent_objective_id || o.parent_kr_id;
   const own = ks.length && kids.length ? ownShare(db, o) : null;
   return <div className="obj">
