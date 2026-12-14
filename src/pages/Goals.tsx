@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useSyncExternalStore } from 'react';
 import { Link } from 'react-router-dom';
 import { Targets } from './work/Plan';
 import { useData, useSave, byId, posName, type DB, type Row } from '../lib/data';
@@ -77,10 +77,20 @@ export function KrRow({ k, p, onOpen, color }: { k: Row; p: Period; onOpen: (id:
   </div>;
 }
 
+
+/** Two ways to read the cascade: by organisation (unit → departments → divisions, the default) or by person (adds each person's own objectives). */
+let cascadeMode: 'org' | 'person' = (() => { try { return localStorage.getItem('cascade_mode') === 'person' ? 'person' : 'org'; } catch { return 'org'; } })();
+const cascadeSubs = new Set<() => void>();
+export const getCascadeMode = () => cascadeMode;
+export function useCascadeMode() { return useSyncExternalStore(f => { cascadeSubs.add(f); return () => { cascadeSubs.delete(f); }; }, () => cascadeMode); }
+export function CascadeToggle() {
+  const m = useCascadeMode();
+  return <Seg value={m} options={[['org', 'By organisation'], ['person', 'By person']]} onChange={v => { cascadeMode = v; try { localStorage.setItem('cascade_mode', v); } catch { /* ignore */ } cascadeSubs.forEach(f => f()); }} />;
+}
 export function WeightChip({ w, of }: { w: number; of: string }) { return <span className="wchip" data-tip={`Carries ${fmt(w)}% of ${of}`}><i><b style={{ width: Math.min(100, w) + '%' }} /></i>{fmt(w)}% of {of}</span>; }
 export function ObjCard({ o, p, onKr, depth = 0, extra }: { o: Row; p: Period; onKr: (id: string) => void; depth?: number; extra?: (o: Row) => React.ReactNode }) {
-  const { db, line } = useData(); const [open, setOpen] = useState(depth < 1); if (!db) return null;
-  const ks = krsOf(db, o.id); const kids = childObjectives(db, o.id).concat(db.objectives.filter(c => c.parent_kr_id && c.status !== 'Archived' && ks.some(k => k.id === c.parent_kr_id))).filter(c => !(c.level === 'individual' && c.owner_position_id && c.owner_position_id === o.owner_position_id)).filter(c => !line || line.objs.has(c.id));
+  const { db, line } = useData(); const [open, setOpen] = useState(depth < 1); const mode = useCascadeMode(); if (!db) return null;
+  const ks = krsOf(db, o.id); const kids = childObjectives(db, o.id).concat(db.objectives.filter(c => c.parent_kr_id && c.status !== 'Archived' && ks.some(k => k.id === c.parent_kr_id))).filter(c => mode === 'person' || c.level !== 'individual').filter(c => !line || line.objs.has(c.id));
   const org = byId(db.org_units, o.org_unit_id); const st = objState(db, o, p); const below = o.parent_objective_id || o.parent_kr_id;
   const own = ks.length && kids.length ? ownShare(db, o) : null;
   return <div className="obj">
@@ -244,7 +254,7 @@ export function GoalsMap() {
       <li>₿ from the annual plan · ✓ from deliverables · ↳ from the objectives below · ✎ checked in with evidence.</li>
       <li><b>Status is judged on pace.</b> Halfway through a quarter, a key result at 50% of its quarter target is on track. The rule is set in Settings → Rules.</li></ul></>}>
     <ViewTabs items={[['/insights/map', 'Strategy map', 'Pillar → goal → objectives → key results, with progress'], ['/insights/alignment', 'Cascade & owners', 'How objectives cascade, who owns each one and how much it contributes']]} />
-    <Cmd right={<><input type="text" placeholder="Search objectives, key results, departments" value={q} onChange={e => setQ(e.target.value)} /><Seg value={lvl} options={[['all', 'All'], ['off', 'Off track only']]} onChange={setLvl} /><PeriodPicker value={p} onChange={setP} /></>} />
+    <Cmd right={<><CascadeToggle /><input type="text" placeholder="Search objectives, key results, departments" value={q} onChange={e => setQ(e.target.value)} /><Seg value={lvl} options={[['all', 'All'], ['off', 'Off track only']]} onChange={setLvl} /><PeriodPicker value={p} onChange={setP} /></>} />
     {!tree.length && !loose.length && <Empty>No strategy or OKRs loaded for this unit yet.</Empty>}
     <PlanFeeds db={db} unit={unit} p={p} onKr={setKr} />
     {tree.filter(({ goals }) => !line || goals.some(g => topObjectives(db, g.id).some(show))).map(({ p: pil, goals }) => <section className="pil" key={pil.id}>
