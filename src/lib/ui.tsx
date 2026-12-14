@@ -1,5 +1,6 @@
 import { Children, Fragment, createContext, isValidElement, useContext, useEffect, useState, type ReactElement, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { GENERAL_GUIDES, pickQA } from './helpContent';
 import { useData } from './data';
 import { Link, useLocation } from 'react-router-dom';
 import { pct } from './calc';
@@ -109,14 +110,10 @@ function usePageHelp(children: ReactNode) {
   useEffect(() => { document.body.dataset.pagehelp = String((Number(document.body.dataset.pagehelp) || 0) + 1); setHas(true); return () => { document.body.dataset.pagehelp = String(Math.max(0, (Number(document.body.dataset.pagehelp) || 1) - 1)); }; }, []);
   return has && h?.open && h.target ? createPortal(<HelpBody>{children}</HelpBody>, h.target) : null;
 }
-const GENERAL: [string, ReactNode][] = [
-  ['Signing in and passwords', <><p>Use your company email. First time: choose <b>Create account</b> on the sign-in page.</p><p><b>Forgot your password?</b> Use <b>Forgot password</b> on the sign-in page and open the link we email you. If nothing arrives within a few minutes, ask Corporate Planning for a temporary password.</p><p>When you are signed in you can change your name and password under <Link to="/profile">My profile</Link>.</p></>],
-  ['Still stuck?', <p>Tell Corporate Planning which page you were on and what you saw.</p>],
-];
 export function HelpProvider({ children }: { children: ReactNode }) {
-  const [open, setOpen] = useState(false); const [target, setTarget] = useState<HTMLElement | null>(null); const loc = useLocation();
+  const [open, setOpen] = useState(false); const [min, setMin] = useState(false); const [target, setTarget] = useState<HTMLElement | null>(null); const loc = useLocation();
   const [title, setTitle] = useState(''); const [q, setQ] = useState(''); const [shown, setShown] = useState(1); const { me } = useData();
-  const first = String(me?.holder_name || '').split(/\s+/)[0] || 'there';
+  const qa = pickQA(loc.pathname); const first = String(me?.holder_name || '').split(/\s+/)[0] || 'there';
   useEffect(() => {
     if (!open) return;
     const run = () => {
@@ -134,13 +131,15 @@ export function HelpProvider({ children }: { children: ReactNode }) {
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); }; document.addEventListener('keydown', k); return () => document.removeEventListener('keydown', k); }, []);
   return <HelpCtx.Provider value={{ open, setOpen, target }}>{children}
     {!open && <button className="help-fab" onClick={() => setOpen(true)} aria-label="Open help" aria-haspopup="dialog"><span aria-hidden="true">?</span><b>Help</b></button>}
-    {open && <aside className="help-panel" role="dialog" aria-label="Help">
-      <div className="hp-head"><div><b>Help</b><small>{title ? 'You are on: ' + title : 'Guides'}</small></div><button className="hp-x" onClick={() => setOpen(false)} aria-label="Close help">×</button></div>
-      <div className="hp-scroll"><div className="hp-hi"><b>Hi {first}.</b> I can walk you through this page and signing in.</div>
+    {open && <aside className={'help-panel' + (min ? ' min' : '')} role="dialog" aria-label="Help">
+      <div className="hp-head" onClick={min ? () => setMin(false) : undefined}><div><b>Help</b><small>{title ? 'You are on: ' + title : 'Guides'}</small></div>
+        <div className="hp-btns"><button className="hp-x" onClick={e => { e.stopPropagation(); setMin(!min); }} aria-label={min ? 'Open help' : 'Minimise help'} title={min ? 'Open' : 'Minimise: see the whole page'}>{min ? '▢' : '–'}</button><button className="hp-x" onClick={e => { e.stopPropagation(); setOpen(false); setMin(false); }} aria-label="Close help">×</button></div></div>
+      {!min && <div className="hp-scroll"><div className="hp-hi"><b>Hi {first}.</b> New here? Start with “The three areas” below. Ask me anything by typing a word, for example <i>password</i>, <i>target</i> or <i>approve</i>.</div>
         <input className="hp-q" type="search" autoComplete="off" placeholder="Search the help…" value={q} onChange={e => setQ(e.target.value)} aria-label="Search the help" />
-        {q.trim() && shown === 0 && <p className="note">Nothing found. Try fewer or different words (for example: password, target, save, approve).</p>}
+        {q.trim() && shown === 0 && <p className="note">Nothing found. Try fewer or different words.</p>}
         <div className="hp-sec">On this page</div><div ref={setTarget} className="helpb" /><PageHelpEmpty />
-        <div className="hp-sec">Everyone</div>{GENERAL.map(([t, b]) => <details key={t} className="hp-grp"><summary><b>{t}</b></summary><div className="hp-bd">{b}</div></details>)}</div>
+        {qa && <><div className="hp-sec">Questions you may have on {qa.name}</div>{qa.qa.map(([a, b]) => <details key={a} className="hp-grp"><summary><b>{a}</b></summary><div className="hp-bd"><p>{b}</p></div></details>)}</>}
+        <div className="hp-sec">Finding your way</div>{GENERAL_GUIDES.map(g => <details key={g.title} className="hp-grp"><summary><b>{g.title}</b></summary><div className="hp-bd">{g.body}</div></details>)}</div>}
     </aside>}
   </HelpCtx.Provider>;
 }
