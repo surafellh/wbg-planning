@@ -1,4 +1,5 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { Children, Fragment, createContext, isValidElement, useContext, useEffect, useState, type ReactElement, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { useData } from './data';
 import { Link, useLocation } from 'react-router-dom';
 import { pct } from './calc';
@@ -79,27 +80,67 @@ export function NumIn({ value, onChange, w = 90, disabled }: { value: number | n
   return <input className="num" style={{ width: w }} inputMode="decimal" value={t} disabled={disabled} onChange={e => setT(e.target.value)} onBlur={() => { const v = t.trim() === '' ? null : Number(t.replace(/,/g, '')); if (v == null || !isNaN(v)) onChange(v); else setT(value == null ? '' : String(value)); }} />;
 }
 
-/** Floating, non-blocking help panel. */
-export function HelpFloat({ title = 'How this works', children, onClose }: { title?: string; children: ReactNode; onClose: () => void }) {
-  const [min, setMin] = useState(false);
-  return <div className={'helpfloat' + (min ? ' min' : '')} role="complementary" aria-label={title}><div className="hh"><b>{title}</b><button className="btn sm" onClick={() => setMin(!min)}>{min ? 'Open' : 'Minimise'}</button><button className="x" onClick={onClose} aria-label="Close">×</button></div><div className="hb helpb">{children}</div></div>;
+/* ---------------- help: one floating button, content cascades ---------------- */
+type HelpCtxT = { open: boolean; setOpen: (b: boolean) => void; target: HTMLElement | null };
+const HelpCtx = createContext<HelpCtxT | null>(null);
+
+const flat = (n: ReactNode): ReactNode[] => Children.toArray(n).flatMap(c => isValidElement(c) && c.type === Fragment ? flat((c.props as any).children) : [c]);
+const isTag = (n: ReactNode, t: string) => isValidElement(n) && n.type === t;
+/** A list whose items all start with a bold lead-in ("<b>Targets</b> — ...") becomes a nested, collapsible list. */
+function Cascade({ nodes }: { nodes: ReactNode[] }) {
+  return <>{nodes.map((n, i) => {
+    if (isTag(n, 'ul') || isTag(n, 'ol')) {
+      const items = flat((n as ReactElement<any>).props.children);
+      if (items.length > 1 && items.every(li => isTag(li, 'li') && isTag(flat((li as ReactElement<any>).props.children)[0], 'b'))) {
+        return <div key={i} className="hp-sub">{items.map((li, j) => { const kids = flat((li as ReactElement<any>).props.children); return <details key={j} className="hp-item"><summary>{(kids[0] as ReactElement<any>).props.children}</summary><div>{kids.slice(1).map((k, x) => <Fragment key={x}>{typeof k === 'string' ? k.replace(/^\s*[—–:-]\s*/, '') : k}</Fragment>)}</div></details>; })}</div>;
+      }
+    }
+    return <Fragment key={i}>{n}</Fragment>;
+  })}</>;
 }
-/** Page frame: title, one-line description, and a floating "How this works" panel. */
+/** The page's help, split at each <h3> into collapsible sections (the first one starts open). */
+function HelpBody({ children }: { children: ReactNode }) {
+  const nodes = flat(children); const secs: { title: string; body: ReactNode[] }[] = [];
+  nodes.forEach(n => { if (isTag(n, 'h3')) secs.push({ title: String(flat((n as ReactElement<any>).props.children).join('')), body: [] }); else { if (!secs.length) secs.push({ title: 'About this page', body: [] }); secs[secs.length - 1].body.push(n); } });
+  return <>{secs.map((x, i) => <details key={i} className="hp-grp" open={i === 0}><summary><b>{x.title}</b></summary><div className="hp-bd"><Cascade nodes={x.body} /></div></details>)}</>;
+}
+function usePageHelp(children: ReactNode) {
+  const h = useContext(HelpCtx); const [has, setHas] = useState(false);
+  useEffect(() => { document.body.dataset.pagehelp = String((Number(document.body.dataset.pagehelp) || 0) + 1); setHas(true); return () => { document.body.dataset.pagehelp = String(Math.max(0, (Number(document.body.dataset.pagehelp) || 1) - 1)); }; }, []);
+  return has && h?.open && h.target ? createPortal(<HelpBody>{children}</HelpBody>, h.target) : null;
+}
+const GENERAL: [string, ReactNode][] = [
+  ['Signing in and passwords', <><p>Use your company email. First time: choose <b>Create account</b> on the sign-in page.</p><p><b>Forgot your password?</b> Use <b>Forgot password</b> on the sign-in page and open the link we email you. If nothing arrives within a few minutes, ask Corporate Planning for a temporary password.</p><p>When you are signed in you can change your name and password under <Link to="/profile">My profile</Link>.</p></>],
+  ['Still stuck?', <p>Tell Corporate Planning which page you were on and what you saw.</p>],
+];
+export function HelpProvider({ children }: { children: ReactNode }) {
+  const [open, setOpen] = useState(false); const [target, setTarget] = useState<HTMLElement | null>(null); const loc = useLocation();
+  const [title, setTitle] = useState('');
+  useEffect(() => { if (open) setTitle(document.querySelector('main h1, h1')?.textContent || ''); }, [open, loc.pathname]);
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); }; document.addEventListener('keydown', k); return () => document.removeEventListener('keydown', k); }, []);
+  return <HelpCtx.Provider value={{ open, setOpen, target }}>{children}
+    {!open && <button className="help-fab" onClick={() => setOpen(true)} aria-label="Open help" aria-haspopup="dialog"><span aria-hidden="true">?</span><b>Help</b></button>}
+    {open && <aside className="help-panel" role="dialog" aria-label="Help">
+      <div className="hp-head"><div><b>Help</b><small>{title ? 'You are on: ' + title : 'Guides'}</small></div><button className="hp-x" onClick={() => setOpen(false)} aria-label="Close help">×</button></div>
+      <div className="hp-scroll"><div className="hp-sec">On this page</div><div ref={setTarget} className="helpb" /><PageHelpEmpty />
+        <div className="hp-sec">Everyone</div>{GENERAL.map(([t, b]) => <details key={t} className="hp-grp"><summary><b>{t}</b></summary><div className="hp-bd">{b}</div></details>)}</div>
+    </aside>}
+  </HelpCtx.Provider>;
+}
+function PageHelpEmpty() { const h = useContext(HelpCtx); const [none, setNone] = useState(false); useEffect(() => { const t = window.setTimeout(() => setNone(!h?.target?.childElementCount), 60); return () => window.clearTimeout(t); }); return none ? <p className="note">This page has no guide of its own yet.</p> : null; }
+/** Page frame: title, one-line description. Its `help` shows in the floating Help panel. */
 export function Page({ title, desc, help, children, actions }: { title: string; desc?: string; help?: ReactNode; children: ReactNode; actions?: ReactNode }) {
-  const [open, setOpen] = useState(false);
   useEffect(() => { document.title = title + ' · WBG Planning'; }, [title]);
   return <>
     <PrintHead title={title} />
-    <header className="hdr"><div style={{ flex: 1 }}><h1>{title}</h1>{(desc || help) && <p>{desc}{help && <> <button className="linkbtn" onClick={() => setOpen(true)}>How this works</button></>}</p>}</div>{actions}<PrintBtn /></header>
+    <header className="hdr"><div style={{ flex: 1 }}><h1>{title}</h1>{desc && <p>{desc}</p>}</div>{actions}<PrintBtn /></header>
     <main>{children}</main>
-    {open && <HelpFloat onClose={() => setOpen(false)}>{help}</HelpFloat>}
+    {help && <PageHelp>{help}</PageHelp>}
   </>;
 }
-/** "How this works" link for pages that have their own header (Work and Insights pages). */
-export function HowItWorks({ children }: { children: ReactNode }) {
-  const [open, setOpen] = useState(false);
-  return <> <button className="linkbtn" onClick={() => setOpen(true)}>How this works</button>{open && <HelpFloat onClose={() => setOpen(false)}>{children}</HelpFloat>}</>;
-}
+function PageHelp({ children }: { children: ReactNode }) { return usePageHelp(children); }
+/** For pages with their own header (Work and Insights pages): the help appears in the floating Help panel. */
+export function HowItWorks({ children }: { children: ReactNode }) { return usePageHelp(children); }
 /** Department / division filter inside the selected unit. */
 export function OrgFilter({ value, onChange, label = 'Whole unit' }: { value: string; onChange: (v: string) => void; label?: string }) {
   const { db, unit } = useData(); if (!db || !unit) return null;

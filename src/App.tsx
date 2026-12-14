@@ -3,7 +3,7 @@ import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'reac
 import { sb, SPACE, setSpace } from './lib/supabase';
 import { DataProvider, ROLE_NAME, useData, useTerms, useWindows, moduleOn, canEnterActuals } from './lib/data';
 import { weekStart } from './lib/calc';
-import { Seg } from './lib/ui';
+import { Seg, HelpProvider } from './lib/ui';
 import { Bell } from './lib/social';
 import Login from './pages/Login';
 import { ClaimScreen } from './pages/Claim';
@@ -237,5 +237,5 @@ export default function App() {
   if (session === undefined) return null;
   const mustChange = !!session?.user?.user_metadata?.must_change_password;
   if (!session || recovery || mustChange) return <Login session={recovery || mustChange ? session : null} temp={mustChange} onDone={async () => { setRecovery(false); if (mustChange) { const { data } = await sb.auth.refreshSession(); setSession(data.session); } }} />;
-  return <DataProvider key={session.user.id} user={session.user}><Shell /></DataProvider>;
+  return <DataProvider key={session.user.id} user={session.user}><HelpProvider><Shell /></HelpProvider></DataProvider>;
 }
