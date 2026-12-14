@@ -159,7 +159,7 @@ export const PAGE_QA: Record<string, { name: string; qa: QA }> = {
   ] },
   '/profile': { name: 'My profile', qa: [
     ['Can I change my email or role?', 'No. Corporate Planning sets your email and role in People & access.'],
-    ['I am in the wrong position, or I moved.', 'Use “Change my position”. Search for the open position and press Move here. Only positions with your role are listed. Team members move straight away; other roles wait for Group Strategy to confirm.'],
+    ['My position title is wrong.', 'Edit it under “Position title” and press Save title. Your role, organisation and email can only be changed by Corporate Planning.'],
     ['I want a new password.', 'Type it twice under “Change password” and press the button. Use at least 6 characters.'],
     ['My name looks wrong.', 'Change it under Display name and save.'],
   ] },
