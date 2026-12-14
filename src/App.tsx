@@ -49,6 +49,7 @@ const OnTimePage = lazy(() => import('./pages/work/OnTime').then(m => ({ default
 const ActivityPlan = lazy(() => import('./pages/studio/ActivityPlan').then(m => ({ default: m.ActivityPlan })));
 const TrackerLinks = lazy(() => import('./pages/studio/TrackerLinks').then(m => ({ default: m.TrackerLinks })));
 const PillarMatrix = lazy(() => import('./pages/PillarMatrix').then(m => ({ default: m.PillarMatrix })));
+const Profile = lazy(() => import('./pages/Profile'));
 const SettingsPeople = lazy(() => import('./pages/Settings').then(m => ({ default: m.SettingsPeople })));
 const SettingsImport = lazy(() => import('./pages/Settings').then(m => ({ default: m.SettingsImport })));
 const OkrPlan = lazy(() => import('./pages/OkrPlan'));
@@ -137,7 +138,7 @@ function Shell() {
       {wins.length > 1 && <div className="winsw" role="tablist" aria-label="Window">{wins.map(([k, l]) => <button key={k} role="tab" aria-selected={win === k} className={win === k ? 'on' : ''} onClick={() => go(k)}>{l}</button>)}</div>}
       <nav aria-label="Main">{groups.map((g, gi) => <div key={gi} className="navg">{g.fold ? <details open={g.items.some(it => loc.pathname.startsWith(it.to))} key={loc.pathname.startsWith('/studio') ? g.items.some(it => loc.pathname.startsWith(it.to)) + '' : 'x'}><summary className="navl" style={{ cursor: 'pointer' }}>{g.label}</summary>{g.items.map(it => <NavLink key={it.to} to={it.to} className={({ isActive }) => 'mod' + (isActive || (it.to === '/strategy' && loc.pathname.startsWith('/goals')) || (it.to === '/insights/map' && loc.pathname === '/insights/alignment') || (it.to === '/insights/people' && loc.pathname === '/insights/people-work') ? ' on' : '')}><Ico d={it.icon} /><span>{it.label}</span>{it.badge ? <i className="cnt">{it.badge}</i> : null}</NavLink>)}</details> : <>{g.label && <div className="navl">{g.label}</div>}{g.items.map(it => <NavLink key={it.to} to={it.to} className={({ isActive }) => 'mod' + (isActive || (it.to === '/strategy' && loc.pathname.startsWith('/goals')) || (it.to === '/insights/map' && loc.pathname === '/insights/alignment') || (it.to === '/insights/people' && loc.pathname === '/insights/people-work') ? ' on' : '')}><Ico d={it.icon} /><span>{it.label}</span>{it.badge ? <i className="cnt">{it.badge}</i> : null}</NavLink>)}</>}</div>)}</nav>
       <div className="sbot">
-        <div className="who"><b>{me.holder_name || me.title}</b>{me.title} · {ROLE_NAME[role]}</div>
+        <NavLink to="/profile" className="who" title="My profile and password" style={{ display: 'block', color: 'inherit', textDecoration: 'none' }}><b>{me.holder_name || me.title}</b>{me.title} · {ROLE_NAME[role]} · <u>My profile</u></NavLink>
         {isAdmin && <SeeAs />}
         <button className="mod" onClick={() => setSpace(SPACE === 'demo' ? 'live' : 'demo')} title={SPACE === 'demo' ? 'Go back to the real planning space' : 'Open the practice space — nothing you enter there is real'}><Ico d="M5 4h14v12H5zM9 20h6M12 16v4" /><span>{SPACE === 'demo' ? 'Back to Live' : 'Open Demo'}</span></button>
         <button className="mod" onClick={() => sb.auth.signOut()}><Ico d="M15 12H4m0 0l4-4m-4 4l4 4M14 4h5a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-5" /><span>Sign out</span></button>
@@ -166,6 +167,7 @@ function Shell() {
         <Route path="/evaluations" element={ok(W.work('evaluations'), <EvaluationsPage />)} />
         <Route path="/ontime" element={ok(W.work('ontime'), <OnTimePage />)} />
         <Route path="/me" element={<Me />} />
+        <Route path="/profile" element={<Profile />} />
         {/* Insights window */}
         <Route path="/insights" element={<Navigate to={W.fullInsights ? '/insights/overview' : '/insights/me'} replace />} />
         <Route path="/insights/overview" element={ok(W.fullInsights, <Overview />)} />
