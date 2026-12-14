@@ -130,7 +130,7 @@ export function useTerms() {
 /** Which Studio pages each role opens by default (overridable in Studio → Framework & rules). */
 export const STUDIO_ITEMS: Record<string, string[]> = {
   monitor: ['super_admin', 'group_strategy', 'planning_head', 'unit_head'], strategy: ['super_admin', 'group_strategy', 'planning_head'],
-  okr: ['super_admin', 'group_strategy', 'planning_head', 'unit_head', 'dept_head', 'div_head'], targets: ['super_admin', 'group_strategy', 'planning_head', 'unit_head', 'dept_head', 'div_head'],
+  okr: ['super_admin', 'group_strategy', 'planning_head', 'unit_head', 'dept_head', 'div_head', 'employee'], targets: ['super_admin', 'group_strategy', 'planning_head', 'unit_head', 'dept_head', 'div_head'],
   revenue: ['super_admin', 'group_strategy', 'planning_head', 'unit_head', 'finance'], budget: ['super_admin', 'group_strategy', 'planning_head', 'unit_head', 'finance', 'dept_head'],
   resources: ['super_admin', 'group_strategy', 'planning_head', 'unit_head', 'finance'], rescope: ['super_admin', 'group_strategy', 'planning_head', 'unit_head', 'finance'],
   calendar: ['super_admin', 'group_strategy', 'planning_head', 'unit_head', 'finance', 'dept_head', 'div_head'], scorecards: ['super_admin', 'group_strategy', 'planning_head', 'unit_head', 'dept_head', 'div_head'],
@@ -152,7 +152,7 @@ export function useWindows() {
   const studioAdmin = has('studio_admin', ['super_admin', 'group_strategy']);
   const wp = db?.settings.work_pages || {}; const work = (k: string) => !wp[k] || (wp[k] as string[]).includes(role);
   const full = has('insights', ['super_admin', 'group_strategy', 'executive', 'unit_head', 'planning_head', 'finance', 'dept_head', 'div_head']);
-  return { work, fullInsights: full, insights: full || moduleOn(db, 'member_insights'), insightsAll: has('insights', ['super_admin', 'group_strategy', 'executive', 'unit_head', 'planning_head', 'finance', 'dept_head', 'div_head']), studio: has('studio', ['super_admin', 'group_strategy', 'planning_head', 'finance', 'unit_head', 'dept_head', 'div_head']), studioAdmin, team: !studioAdmin && ['unit_head', 'planning_head', 'dept_head', 'div_head'].includes(role), audit: studioAdmin || ['unit_head', 'planning_head'].includes(role), item: (k: string) => (k === 'projects' && !moduleOn(db, 'projects') ? false : studioAdmin || item(k)) };
+  return { work, fullInsights: full, insights: full || moduleOn(db, 'member_insights'), insightsAll: has('insights', ['super_admin', 'group_strategy', 'executive', 'unit_head', 'planning_head', 'finance', 'dept_head', 'div_head']), studio: has('studio', ['super_admin', 'group_strategy', 'planning_head', 'finance', 'unit_head', 'dept_head', 'div_head', 'employee']), studioAdmin, team: !studioAdmin && ['unit_head', 'planning_head', 'dept_head', 'div_head'].includes(role), audit: studioAdmin || ['unit_head', 'planning_head'].includes(role), item: (k: string) => (k === 'projects' && !moduleOn(db, 'projects') ? false : studioAdmin || item(k)) };
 }
 /** Who may enter financial actuals: the roles set in Studio → Configuration → Access (default Finance, planners, Group) plus members of the organisations chosen there (e.g. the Finance department). */
 export function canEnterActuals(db: DB | null, me: Row | null, role: string) {

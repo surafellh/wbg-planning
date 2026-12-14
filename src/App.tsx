@@ -84,7 +84,7 @@ function useNavItems(win: Win): { label?: string; fold?: boolean; items: Item[] 
     if (win === 'insights') return [{ items: [{ to: '/insights/me', label: 'My insights', icon: I.me }, { to: '/insights/plan', label: 'Strategic plan', icon: I.strategy }, { to: '/insights/overview', label: 'Overview', icon: I.overview }, { to: '/insights/map', label: 'Strategy map', icon: I.goals }, { to: '/insights/kr-followup', label: 'Key result follow-up', icon: I.deliv }] },
       { label: 'Performance', items: [{ to: '/insights/performance', label: 'Organisation', icon: I.perf }, { to: '/insights/people', label: 'People', icon: I.me }, ...(moduleOn(db, 'projects') ? [{ to: '/insights/projects', label: 'Projects', icon: I.plan }] : [])] },
       { label: 'Reports', items: [{ to: '/insights/reports', label: 'Reports', icon: I.reports }, ...(can('seeGroup') ? [{ to: '/insights/group', label: 'Group view', icon: I.strategy }] : [])] }];
-    const f = (xs: (Item & { k: string })[]) => xs.filter(x => W.item(x.k));
+    const f = (xs: (Item & { k: string })[]) => xs.filter(x => W.item(x.k) && !(role === 'employee' && ['/studio/load-unit', '/studio/tracker-links'].includes(x.to)));
     const g: { label?: string; fold?: boolean; items: Item[] }[] = [{ items: f([{ k: 'monitor', to: '/studio/monitor', label: 'Process monitor', icon: I.monitor }]) },
       { label: 'Start here', items: f([{ k: 'okr', to: '/studio/load-unit', label: 'Load my unit', icon: I.res }, { k: 'okr', to: '/studio/okr', label: `${t('objective')} planner`, icon: I.goals }, { k: 'okr', to: '/studio/activities', label: 'Activity plan', icon: I.plan }, { k: 'okr', to: '/studio/tracker-links', label: 'Tracker links', icon: I.plan }]) },
       { label: 'More planning', fold: true, items: f([{ k: 'strategy', to: '/studio/strategy', label: 'Strategy builder', icon: I.strategy }, { k: 'strategy', to: '/studio/pillars', label: 'Pillar contribution', icon: I.strategy }, { k: 'targets', to: '/studio/targets', label: 'Targets & progress', icon: I.plan }, { k: 'revenue', to: '/studio/revenue', label: 'Revenue plan', icon: I.money }, { k: 'budget', to: '/studio/budget', label: 'Budget', icon: I.money }, { k: 'resources', to: '/studio/resources', label: 'Resources & payments', icon: I.res }, { k: 'rescope', to: '/studio/rescope', label: 'Rescope & change requests', icon: I.plan }, { k: 'calendar', to: '/studio/calendar', label: 'Planning calendar', icon: I.week }]) },
@@ -191,8 +191,8 @@ function Shell() {
         <Route path="/studio/strategy" element={S('strategy', <StrategyBuilder />)} />
         <Route path="/studio/okr" element={S('okr', <OkrPlan />)} />
         <Route path="/studio/activities" element={S('okr', <ActivityPlan />)} />
-        <Route path="/studio/load-unit" element={S('okr', <LoadMyUnit />)} />
-        <Route path="/studio/tracker-links" element={S('okr', <TrackerLinks />)} />
+        <Route path="/studio/load-unit" element={S('okr', role === 'employee' ? <Navigate to="/studio/okr" replace /> : <LoadMyUnit />)} />
+        <Route path="/studio/tracker-links" element={S('okr', role === 'employee' ? <Navigate to="/studio/okr" replace /> : <TrackerLinks />)} />
         <Route path="/studio/targets" element={S('targets', <GoalsQuarter />)} />
         <Route path="/studio/revenue" element={S('revenue', <RevenuePlan />)} />
         <Route path="/studio/budget" element={S('budget', <BudgetPlan />)} />

@@ -225,6 +225,7 @@ export const PAGE_QA: Record<string, { name: string; qa: QA }> = {
   ] },
   '/studio/activities': { name: 'Activity plan', qa: [
     ['What is this?', 'The operating-plan activities that deliver each key result, with what is planned for each month.'],
+    ['I am a team member. What can I do here?', 'Add and edit your own activities, and your own objectives while they are still a draft. You only see and change your own; your unit head and department head plan the rest.'],
     ['Where does the achievement come from?', 'From the ERP, shown in Work › Activity progress.'],
     ['An activity has no owner or key result.', 'That is how it is in the ERP. Assign an owner or link a key result here.'],
   ] },
