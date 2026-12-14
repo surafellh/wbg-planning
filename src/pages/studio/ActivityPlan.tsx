@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState } from 'react';
-import { useData, useSave, byId, type Row } from '../../lib/data';
+import { useData, useSave, byId, visiblePositionIds, type Row } from '../../lib/data';
 import { sb, SPACE } from '../../lib/supabase';
 import { MONTHS, fmt, isPlanActivity, curMonth } from '../../lib/calc';
 import { Page, Cmd, Modal, NumIn, Empty, Pill } from '../../lib/ui';
@@ -21,7 +21,7 @@ const yearOf = (logic: string, ms: number[]) => { const v = ms.filter(x => x); i
 /** Studio → Activity plan: the operating-plan activities of a unit, by key result, with their monthly plan. Planners add and edit them here;
  *  achievement is recorded in Work → Activity progress. */
 export function ActivityPlan() {
-  const { db, unit, can } = useData();
+  const { db, unit, can, me, role } = useData();
   const [edit, setEdit] = useState<Row | null>(null);
   const [q, setQ] = useState(''); const [org, setOrg] = useState(''); const [bad, setBad] = useState(false);
   const orgs = useMemo(() => !db || !unit ? [] : db.org_units.filter(o => o.id === unit || o.unit_id === unit).sort((a, b) => (a.kind === 'unit' ? -1 : 0) - (b.kind === 'unit' ? -1 : 0) || String(a.name).localeCompare(b.name)), [db, unit]);
@@ -29,7 +29,8 @@ export function ActivityPlan() {
   if (!unit) return <Page title="Activity plan"><Empty>Pick a unit.</Empty></Page>;
   const mayEdit = can('editPlan');
   const left = (a: Row) => { const p = byId(db.positions, a.owner_position_id); return !p || p.okr_excluded; };
-  const base = db.activity_plan_lines.filter(a => a.unit_id === unit && isPlanActivity(a) && !left(a) && (!org || a.org_unit_id === org) && (!q || String(a.name).toLowerCase().includes(q.toLowerCase())));
+  const vis = me ? visiblePositionIds(db, me, role, unit) : new Set<string>();
+  const base = db.activity_plan_lines.filter(a => a.unit_id === unit && vis.has(a.owner_position_id) && isPlanActivity(a) && !left(a) && (!org || a.org_unit_id === org) && (!q || String(a.name).toLowerCase().includes(q.toLowerCase())));
   const nBad = base.filter(a => planIssues(a).length).length;
   const acts = bad ? base.filter(a => planIssues(a).length) : base;
   const groups = new Map<string, { k?: Row; o?: Row; rows: Row[] }>();

@@ -1,9 +1,8 @@
 import { Fragment, useMemo, useState } from 'react';
-import { useData, useSave, byId, type Row } from '../../lib/data';
+import { useData, useSave, byId, visiblePositionIds, type Row } from '../../lib/data';
 import { sb } from '../../lib/supabase';
 import { MONTHS, curMonth, fmt, pct, activityIn, activityProgress, isPlanActivity } from '../../lib/calc';
-import { Page, Seg, Pill, Bar, Tile, Empty } from '../../lib/ui';
-import { teamOf } from '../Work';
+import { Page, Seg, Pill, Bar, Tile, Empty, UnitPicker } from '../../lib/ui';
 
 const tone = (p: number | null) => p == null ? 'none' : p >= 0.9 ? 'good' : p >= 0.6 ? 'warn' : 'bad';
 const range = (m: number) => Array.from({ length: m }, (_, i) => i + 1);
@@ -12,14 +11,15 @@ const range = (m: number) => Array.from({ length: m }, (_, i) => i + 1);
  *  the activities they own: named on the activity, otherwise the owner of the key result it serves. Leaders can switch to their team.
  *  The owner (or a planner of the unit) records what was achieved each month. */
 export function ActivityProgress() {
-  const { db, me, role, can } = useData(); const save = useSave();
-  const lead = !!me && role !== 'employee';
+  const { db, me, role, can, unit } = useData(); const save = useSave();
+  const vis = useMemo(() => db && me ? visiblePositionIds(db, me, role, unit) : new Set<string>(), [db, me, role, unit]);
+  const lead = !!me && vis.size > 1;
   const [scope, setScope] = useState<'me' | 'team'>('me');
   const [view, setView] = useState<'month' | 'ytd'>('month');
   const [m, setM] = useState<number>(() => curMonth());
   const [open, setOpen] = useState<string | null>(null);
   const [q, setQ] = useState('');
-  const people = useMemo(() => !db || !me ? [] : scope === 'me' ? [me] : teamOf(db, me, ['unit_head', 'planning_head', 'super_admin', 'group_strategy', 'executive'].includes(role)), [db, me, scope, role]);
+  const people = useMemo(() => !db || !me ? [] : scope === 'me' || !lead ? [me] : db.positions.filter(p => vis.has(p.id) && p.holder_name), [db, me, scope, lead, vis]);
   if (!db) return null;
   if (!me) return <Page title="Activity progress"><Empty>Your sign-in is not linked to a position yet.</Empty></Page>;
   const ids = new Set(people.map(p => p.id));
@@ -43,16 +43,18 @@ export function ActivityProgress() {
   const score = scoreOf(acts);
   const weekly = new Map<string, Row[]>(); (db.tracker_task_links || []).forEach((t: Row) => { if (t.activity_line_id && (t.state === 'confirmed' || t.state === 'suggested')) (weekly.get(t.activity_line_id) || weekly.set(t.activity_line_id, []).get(t.activity_line_id)!).push(t); });
   const owner = (id: string) => byId(db.positions, id)?.holder_name || '—';
-  const cols = scope === 'team' ? 7 : 6;
+  const cols = scope === 'team' && lead ? 7 : 6;
   const future = m > curMonth();
   const when = view === 'month' ? MONTHS[m - 1] : `Jul–${MONTHS[m - 1]}`;
   return <Page title="Activity progress" desc="Your annual activities from the operating plan: what was planned and what was achieved, by month or for the year so far."
     help={<><p><b>This month</b> lists only the activities planned (or recorded) in the month you pick, with that month's plan and achievement. <b>Year to date</b> adds up everything planned from July to that month, so an activity planned only in July still appears in September with its July result.</p>
       <p><b>Recording achievement:</b> open an activity (click its row) and type what was achieved in the month, or use the box in the <i>Achieved</i> column in the month view. The owner of the activity and the unit's planners can record it. A month that has not started cannot be recorded.</p>
+      <p><b>Who can see what:</b> team members see only their own activities. Department and division heads see their own organisation and everything below it. Unit heads and planning heads see their whole unit. Group Strategy, system admin and top management can pick any unit. Nobody sees another unit.</p>
       <p><b>Whose activities?</b> An activity belongs to the person named on it in the operating plan; when no one is named, to the owner of the key result it serves.</p>
       <p><b>Achievement</b> follows the activity's method: <i>sum</i> = total achieved ÷ total planned; <i>average</i> = average achieved ÷ average planned over the planned months; <i>last</i> = latest achieved ÷ latest planned. A planned month with nothing recorded counts as zero. The key result the activity serves takes the average achievement of its activities.</p>
       <p>Activities come from the ERP export and from Studio → Activity plan. A new ERP export keeps the achievement recorded here for months the ERP has nothing for.</p></>}>
     <div className="cmdbar">
+      {can('seeGroup') && scope === 'team' && <UnitPicker />}
       {lead && <Seg value={scope} options={[['me', 'Mine'], ['team', 'My team']]} onChange={setScope} />}
       <Seg value={view} options={[['month', 'This month'], ['ytd', 'Year to date']]} onChange={setView} />
       <label className="mini">{view === 'month' ? 'Month' : 'Up to'} <select value={m} onChange={e => setM(Number(e.target.value))}>{MONTHS.map((x, i) => <option key={x} value={i + 1}>{x}</option>)}</select></label>

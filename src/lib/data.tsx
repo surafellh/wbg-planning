@@ -177,3 +177,16 @@ export const byId = (rows: Row[], id: any) => rows.find(r => r.id === id);
 export function orgPath(db: DB, id: string | null | undefined): Row[] { const out: Row[] = []; let cur = byId(db.org_units, id); while (cur) { out.unshift(cur); cur = byId(db.org_units, cur.parent_id); } return out; }
 export function orgChildren(db: DB, id: string) { return db.org_units.filter(u => u.parent_id === id).sort((a, b) => a.sort - b.sort); }
 export function posName(db: DB, id: any) { const p = byId(db.positions, id); return p ? (p.holder_name || p.title) : '—'; }
+
+/** Whose work and results a person may see. Team members: only their own. Department and division heads (and finance): their organisation and
+ *  everything below it. Unit heads and planning heads: their whole unit. Group Strategy, system admin and top management: any unit (the one picked). */
+export function visiblePositionIds(db: DB, me: Row, role: string, unit?: string | null): Set<string> {
+  if (['super_admin', 'group_strategy', 'executive'].includes(role)) { const u = unit || me.unit_id; return new Set(db.positions.filter(p => p.unit_id === u).map(p => p.id).concat(me.id)); }
+  if (['unit_head', 'planning_head'].includes(role)) return new Set(db.positions.filter(p => p.unit_id === me.unit_id).map(p => p.id).concat(me.id));
+  if (['dept_head', 'div_head', 'finance'].includes(role)) {
+    const ids = new Set<string>([me.org_unit_id]); let grew = true;
+    while (grew) { grew = false; db.org_units.forEach(u => { if (u.parent_id && ids.has(u.parent_id) && !ids.has(u.id)) { ids.add(u.id); grew = true; } }); }
+    return new Set(db.positions.filter(p => ids.has(p.org_unit_id)).map(p => p.id).concat(me.id));
+  }
+  return new Set([me.id]);
+}

@@ -1,6 +1,6 @@
 /* INSIGHTS WINDOW — the full picture for leaders: overview, alignment / cascade, who is doing what. */
 import { useState } from 'react';
-import { useData, useTerms, byId, posName, type DB, type Row } from '../../lib/data';
+import { useData, useTerms, byId, posName, visiblePositionIds, type DB, type Row } from '../../lib/data';
 import { objScore, objState, krsOf, krState, orgScore, subtreeIds, periodLabel, periodMonths, pct, curMonth, MONTHS, weekStart, ymd, delivScore, avg, personResult, type Period } from '../../lib/calc';
 import { Page, Cmd, UnitPicker, Ring, Bar, Pill, PeriodPicker, usePeriod, Drawer, StatePill, Seg, StatusStack, Empty , ViewTabs } from '../../lib/ui';
 import { unitGoalsTree, goalScore, pillarScore, statusCounts, unitKrs, KrDrawer } from '../Goals';
@@ -75,10 +75,11 @@ export function Alignment() {
 
 /* ---------- Who is doing what ---------- */
 export function WhoDoesWhat() {
-  const { db, unit, line } = useData(); const { t } = useTerms(); const [p, setP] = usePeriod(); const [org, setOrg] = useState(''); const [pick, setPick] = useState<Row | null>(null); const [sort, setSort] = useState<'name' | 'load' | 'result'>('load');
+  const { db, unit, line, me, role } = useData(); const { t } = useTerms(); const [p, setP] = usePeriod(); const [org, setOrg] = useState(''); const [pick, setPick] = useState<Row | null>(null); const [sort, setSort] = useState<'name' | 'load' | 'result'>('load');
   if (!db || !unit) return null;
   const ids = subtreeIds(db, org || unit); const wk = ymd(weekStart(new Date()));
-  const rows = db.positions.filter(x => ids.has(x.org_unit_id) && x.holder_name && (!line || line.people.has(x.id))).map(x => {
+  const vis = me ? visiblePositionIds(db, me, role, unit) : new Set<string>();
+  const rows = db.positions.filter(x => vis.has(x.id) && ids.has(x.org_unit_id) && x.holder_name && (!line || line.people.has(x.id))).map(x => {
     const objs = db.objectives.filter(o => o.owner_position_id === x.id); const krs = db.key_results.filter(k => k.owner_position_id === x.id);
     const pm = periodMonths(p); const dels = db.deliverables.filter(d => d.owner_position_id === x.id && pm.includes(d.month) && (p.full || d.month <= curMonth()) && d.status !== 'removed'); const acts = db.activities.filter(a => a.owner_position_id === x.id && a.week_start === wk);
     const r = personResult(db, x, p);

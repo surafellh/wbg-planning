@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useData, byId, ROLE_NAME, type DB, type Row } from '../lib/data';
+import { useData, byId, ROLE_NAME, visiblePositionIds, type DB, type Row } from '../lib/data';
 import { orgScore, orgScoreOwn, personResult, bandOf, pct, fmt, resultRule, objScore, objState, krsOf, krState, delivScore, subtreeIds, periodLabel, MONTHS, curMonth, workStats, weekStart, ymd, type Period } from '../lib/calc';
 import { Page, Cmd, Ring, Bar, Pill, Empty, Drawer, PeriodPicker, usePeriod, LineChart, StatusStack, StatePill , ViewTabs } from '../lib/ui';
 import { statusCounts, KrDrawer } from './Goals';
@@ -91,7 +91,7 @@ export function PerfOrg() {
 }
 
 export function PerfPeople({ mine }: { mine?: boolean }) {
-  const { db, unit, me, line, myPositions } = useData(); const [q, setQ] = useState(''); const [p, setP] = usePeriod(); const [pick, setPick] = useState<Row | null>(null); const [org, setOrg] = useState('');
+  const { db, unit, me, role, line, myPositions } = useData(); const [q, setQ] = useState(''); const [p, setP] = usePeriod(); const [pick, setPick] = useState<Row | null>(null); const [org, setOrg] = useState('');
   const B = useBehaviour(); const half = p.t === 'H' || p.t === 'Y';
   const live = db && myPositions.some(x => x.role === 'super_admin' || x.role === 'group_strategy') ? { db, raters: B.raters } : null;
   if (!db || !unit || !me) return null;
@@ -107,7 +107,8 @@ export function PerfPeople({ mine }: { mine?: boolean }) {
       <button className="btn" onClick={() => setPick(me)}>See the details</button> <Link to="/deliverables">My deliverables →</Link>
       {pick && <PersonDrawer pos={pick} p={p} onClose={() => setPick(null)} />}</Page>; }
   const ids = org ? subtreeIds(db, org) : null;
-  const list: Row[] = db.positions.filter(x => x.unit_id === unit && x.holder_name && (!ids || ids.has(x.org_unit_id)) && (!line || line.people.has(x.id))).filter(x => !q || (x.holder_name || '').toLowerCase().includes(q.toLowerCase()) || x.title.toLowerCase().includes(q.toLowerCase()));
+  const vis = me ? visiblePositionIds(db, me, role, unit) : new Set<string>();
+  const list: Row[] = db.positions.filter(x => vis.has(x.id) && x.unit_id === unit && x.holder_name && (!ids || ids.has(x.org_unit_id)) && (!line || line.people.has(x.id))).filter(x => !q || (x.holder_name || '').toLowerCase().includes(q.toLowerCase()) || x.title.toLowerCase().includes(q.toLowerCase()));
   const rows = list.map(x => { const r = personResult(db, x, p); const bh = half ? behFor(B.rounds, B.results, x.id, p, live) : null; return { x, r, prov: !!bh?.provisional, fs: finalScore(db, r.R, bh) }; }).sort((a, b) => (half ? (b.fs.total ?? -1) - (a.fs.total ?? -1) : 0) || (b.r.s - a.r.s) || ((b.r.R ?? -1) - (a.r.R ?? -1)));
   const orgs = Array.from(subtreeIds(db, unit)).map(id => byId(db.org_units, id)!).filter(u => u.kind !== 'unit' && (!line || line.orgs.has(u.id)));
   const bands = ['Achieved', 'Well performed', 'Partially achieved', 'Under performed'].map(b => ({ label: b, n: rows.filter(r => r.fs.band === b).length, tone: b === 'Achieved' || b === 'Well performed' ? 'good' : b === 'Partially achieved' ? 'warn' : 'bad' }));
