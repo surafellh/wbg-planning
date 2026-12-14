@@ -1,0 +1,42 @@
+import { useMemo, useState } from 'react';
+import { useData, useSave, byId, ROLE_NAME, type Row } from '../lib/data';
+import { subtreeIds } from '../lib/calc';
+import { sb } from '../lib/supabase';
+import { Page, Modal, Empty } from '../lib/ui';
+
+/** Which roles a leader may move (mirrors the database rule in set_position_org). */
+const MOVABLE: Record<string, string[]> = {
+  unit_head: ['employee', 'finance', 'dept_head', 'div_head', 'planning_head'],
+  planning_head: ['employee', 'finance', 'dept_head', 'div_head'],
+  dept_head: ['employee', 'div_head'],
+  div_head: ['employee'],
+};
+
+/** Team & departments: a leader sees the people in their department (or unit) and can change which department each one sits in. */
+export default function Team() {
+  const { db, me, role } = useData(); const save = useSave();
+  const [q, setQ] = useState(''); const [ed, setEd] = useState<Row | null>(null); const [to, setTo] = useState('');
+  const scope = useMemo(() => {
+    if (!db || !me) return new Set<string>();
+    if (role === 'unit_head' || role === 'planning_head') return new Set(db.org_units.filter(o => o.unit_id === me.unit_id || o.id === me.unit_id).map(o => o.id));
+    return subtreeIds(db, me.org_unit_id);
+  }, [db, me, role]);
+  if (!db || !me) return null;
+  const rows = db.positions.filter(p => scope.has(p.org_unit_id) && p.id !== me.id && (!q || [p.holder_name, p.title].some(x => (x || '').toLowerCase().includes(q.toLowerCase()))))
+    .sort((a, b) => (byId(db.org_units, a.org_unit_id)?.name || '').localeCompare(byId(db.org_units, b.org_unit_id)?.name || '') || (a.holder_name || '~').localeCompare(b.holder_name || '~'));
+  const orgs = db.org_units.filter(o => scope.has(o.id)).sort((a, b) => a.name.localeCompare(b.name));
+  const can = (p: Row) => (MOVABLE[role] || []).includes(p.role) && p.user_id !== me.user_id;
+  return <Page title="Team & departments" desc="The people in your department or unit, and which department each one sits in." help={<><p>You can change <b>which department</b> a person or position belongs to, inside your own {role === 'unit_head' || role === 'planning_head' ? 'unit' : 'department'}. Role, email and sign-in stay as they are; those are set by Corporate Planning (People &amp; access).</p><p>People at your own level or above cannot be moved from here, and neither can you move yourself.</p></>}>
+    <div className="cmdbar"><input type="text" placeholder="Find" value={q} onChange={e => setQ(e.target.value)} /></div>
+    {!rows.length ? <Empty>No one else in your {role === 'unit_head' || role === 'planning_head' ? 'unit' : 'department'} yet.</Empty> : <div className="tw"><table className="t"><thead><tr><th>Position</th><th>Holder</th><th>Department</th><th>Role</th><th /></tr></thead><tbody>
+      {rows.map(p => <tr key={p.id}><td>{p.title}</td><td>{p.holder_name || <span className="note">Vacant</span>}</td><td>{byId(db.org_units, p.org_unit_id)?.name}</td><td>{ROLE_NAME[p.role as keyof typeof ROLE_NAME]}</td>
+        <td>{can(p) && <button className="btn sm" onClick={() => { setEd(p); setTo(p.org_unit_id); }}>Change department</button>}</td></tr>)}
+    </tbody></table></div>}
+    {ed && <Modal title="Change department" onClose={() => setEd(null)}>
+      <p><b>{ed.holder_name || ed.title}</b> <span className="note">{ed.title}</span></p>
+      <label className="f">Department<select value={to} onChange={e => setTo(e.target.value)}>{orgs.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
+      <p className="note">Work already assigned to this position stays with it. Their role, email and sign-in do not change.</p>
+      <div className="row end"><button className="btn" onClick={() => setEd(null)}>Cancel</button><button className="btn pri" disabled={!to || to === ed.org_unit_id} onClick={async () => { if (await save(() => sb.rpc('set_position_org', { pid: ed.id, org: to }), ['positions'], 'Department changed')) setEd(null); }}>Save</button></div>
+    </Modal>}
+  </Page>;
+}

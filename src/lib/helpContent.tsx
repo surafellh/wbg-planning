@@ -295,6 +295,11 @@ export const PAGE_QA: Record<string, { name: string; qa: QA }> = {
     ['What does it do?', 'Downloads everything as one file, and can put it back if something goes wrong.'],
     ['Is restoring safe?', 'It replaces current data. Take a fresh backup first and ask the admin if unsure.'],
   ] },
+  '/studio/team': { name: 'Team & departments', qa: [
+    ['What can I do here?', 'See the people in your department (or unit) and change which department each one sits in.'],
+    ['Why can I not move someone?', 'You cannot move yourself, or people at your own level or above. Ask your unit head or Group Strategy.'],
+    ['Can I change a role or email?', 'No. Corporate Planning does that in People & access.'],
+  ] },
   '/studio/audit': { name: 'Changes & undo', qa: [
     ['What is it?', 'A record of changes: who, when, what. Unit heads and planning heads see their own unit; Group Strategy sees every unit.'],
     ['How do I undo?', 'Find the change and press Undo. Redo puts it back.'],

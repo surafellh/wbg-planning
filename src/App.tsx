@@ -42,6 +42,7 @@ const Monitor = lazy(() => import('./pages/studio/Studio').then(m => ({ default:
 const StrategyBuilder = lazy(() => import('./pages/studio/Studio').then(m => ({ default: m.StrategyBuilder })));
 const Scorecards = lazy(() => import('./pages/studio/Studio').then(m => ({ default: m.Scorecards })));
 const Framework = lazy(() => import('./pages/studio/Studio').then(m => ({ default: m.Framework })));
+const Team = lazy(() => import('./pages/Team'));
 const Audit = lazy(() => import('./pages/studio/Studio').then(m => ({ default: m.Audit })));
 const BehaviourStudio = lazy(() => import('./pages/studio/Behaviour').then(m => ({ default: m.BehaviourStudio })));
 const EvaluationsPage = lazy(() => import('./pages/work/Evaluations').then(m => ({ default: m.EvaluationsPage })));
@@ -89,7 +90,7 @@ function useNavItems(win: Win): { label?: string; fold?: boolean; items: Item[] 
       { label: 'More planning', fold: true, items: f([{ k: 'strategy', to: '/studio/strategy', label: 'Strategy builder', icon: I.strategy }, { k: 'strategy', to: '/studio/pillars', label: 'Pillar contribution', icon: I.strategy }, { k: 'targets', to: '/studio/targets', label: 'Targets & progress', icon: I.plan }, { k: 'revenue', to: '/studio/revenue', label: 'Revenue plan', icon: I.money }, { k: 'budget', to: '/studio/budget', label: 'Budget', icon: I.money }, { k: 'resources', to: '/studio/resources', label: 'Resources & payments', icon: I.res }, { k: 'rescope', to: '/studio/rescope', label: 'Rescope & change requests', icon: I.plan }, { k: 'calendar', to: '/studio/calendar', label: 'Planning calendar', icon: I.week }]) },
       { label: 'Performance', items: f([{ k: 'scorecards', to: '/studio/scorecards', label: 'Scorecards', icon: I.card }, { k: 'behaviour', to: '/studio/behaviour', label: 'Behavioural evaluation', icon: I.people }, { k: 'projects', to: '/studio/projects', label: 'Project portfolio', icon: I.plan }, ...(moduleOn(db, 'erp_replan') ? [{ k: 'replan', to: '/studio/replan', label: 'ERP OKR replan', icon: I.goals }] : [])]) }];
     if (W.studioAdmin) g.push({ label: 'System', items: [{ to: '/studio/framework', label: 'Configuration', icon: I.cog }, { to: '/studio/people', label: 'People & access', icon: I.people }, { to: '/studio/import', label: 'Data import', icon: I.res }, { to: '/studio/backup', label: 'Backup & restore', icon: I.res }, { to: '/studio/audit', label: 'Changes & undo', icon: I.audit }] });
-    else if (W.audit) g.push({ label: 'System', items: [{ to: '/studio/audit', label: 'Changes & undo', icon: I.audit }] });
+    else { const it = [...(W.team ? [{ to: '/studio/team', label: 'Team & departments', icon: I.people }] : []), ...(W.audit ? [{ to: '/studio/audit', label: 'Changes & undo', icon: I.audit }] : [])]; if (it.length) g.push({ label: 'System', items: it }); }
     return g.filter(x => x.items.length);
   }, [db, me, role, can, t, win, W]);
 }
@@ -205,6 +206,7 @@ function Shell() {
         <Route path="/studio/framework" element={ok(W.studioAdmin, <Framework />)} />
         <Route path="/studio/people" element={ok(W.studioAdmin, <SettingsPeople />)} />
         <Route path="/studio/import" element={ok(W.studioAdmin, <SettingsImport />)} />
+        <Route path="/studio/team" element={ok(W.team, <Team />)} />
         <Route path="/studio/audit" element={ok(W.audit, <Audit />)} />
         <Route path="/studio/backup" element={ok(W.studioAdmin, <Backup />)} />
         {/* old addresses */}
