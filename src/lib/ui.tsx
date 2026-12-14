@@ -115,14 +115,31 @@ const GENERAL: [string, ReactNode][] = [
 ];
 export function HelpProvider({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false); const [target, setTarget] = useState<HTMLElement | null>(null); const loc = useLocation();
-  const [title, setTitle] = useState('');
+  const [title, setTitle] = useState(''); const [q, setQ] = useState(''); const [shown, setShown] = useState(1); const { me } = useData();
+  const first = String(me?.holder_name || '').split(/\s+/)[0] || 'there';
+  useEffect(() => {
+    if (!open) return;
+    const run = () => {
+      const root = document.querySelector('.hp-scroll'); if (!root) return; const t = q.trim().toLowerCase(); let n = 0;
+      root.querySelectorAll<HTMLDetailsElement>('details.hp-grp').forEach(g => {
+        let any = !t; g.querySelectorAll<HTMLDetailsElement>('details.hp-item').forEach(it => { const m = !t || (it.textContent || '').toLowerCase().includes(t); it.style.display = m ? '' : 'none'; if (m && t) it.open = true; });
+        if (t) any = (g.textContent || '').toLowerCase().includes(t);
+        g.style.display = any ? '' : 'none'; if (any && t) g.open = true; if (any) n++;
+      });
+      setShown(n);
+    };
+    run(); const id = window.setTimeout(run, 120); return () => window.clearTimeout(id);
+  }, [q, open, target, loc.pathname]);
   useEffect(() => { if (open) setTitle(document.querySelector('main h1, h1')?.textContent || ''); }, [open, loc.pathname]);
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === 'Escape') setOpen(false); }; document.addEventListener('keydown', k); return () => document.removeEventListener('keydown', k); }, []);
   return <HelpCtx.Provider value={{ open, setOpen, target }}>{children}
     {!open && <button className="help-fab" onClick={() => setOpen(true)} aria-label="Open help" aria-haspopup="dialog"><span aria-hidden="true">?</span><b>Help</b></button>}
     {open && <aside className="help-panel" role="dialog" aria-label="Help">
       <div className="hp-head"><div><b>Help</b><small>{title ? 'You are on: ' + title : 'Guides'}</small></div><button className="hp-x" onClick={() => setOpen(false)} aria-label="Close help">×</button></div>
-      <div className="hp-scroll"><div className="hp-sec">On this page</div><div ref={setTarget} className="helpb" /><PageHelpEmpty />
+      <div className="hp-scroll"><div className="hp-hi"><b>Hi {first}.</b> I can walk you through this page and signing in.</div>
+        <input className="hp-q" type="search" autoComplete="off" placeholder="Search the help…" value={q} onChange={e => setQ(e.target.value)} aria-label="Search the help" />
+        {q.trim() && shown === 0 && <p className="note">Nothing found. Try fewer or different words (for example: password, target, save, approve).</p>}
+        <div className="hp-sec">On this page</div><div ref={setTarget} className="helpb" /><PageHelpEmpty />
         <div className="hp-sec">Everyone</div>{GENERAL.map(([t, b]) => <details key={t} className="hp-grp"><summary><b>{t}</b></summary><div className="hp-bd">{b}</div></details>)}</div>
     </aside>}
   </HelpCtx.Provider>;

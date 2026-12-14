@@ -506,3 +506,5 @@ h1,h2,.brand{font-family:var(--head,var(--sans))}
 @media (max-width:700px){.help-panel{width:100vw}.help-fab{right:12px;bottom:calc(76px + env(safe-area-inset-bottom,0px));height:42px}}
 @media print{.help-fab,.help-panel{display:none!important}}
 body:has(.savebar) .help-fab{bottom:calc(84px + env(safe-area-inset-bottom,0px))}
+.hp-hi{background:var(--sunk);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:10px 0}
+.hp-q{width:100%;padding:10px 12px;border-radius:10px;border:1.5px solid var(--line2);background:var(--panel);font-size:14.5px}.hp-q:focus{outline:none;border-color:var(--accent)}
