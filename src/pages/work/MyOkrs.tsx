@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { useData, byId, visiblePositionIds, ROLE_NAME, type Row } from '../../lib/data';
+import { useData, byId, isVacant, visiblePositionIds, ROLE_NAME, type Row } from '../../lib/data';
 import { krsOf, krState, objScore, activityIn, periodMonths, liveObj, fmt, pct } from '../../lib/calc';
 import { Page, Cmd, Ring, Bar, Empty, PeriodPicker, usePeriod, UnitPicker } from '../../lib/ui';
 import { KrDrawer } from '../Goals';
@@ -13,7 +13,7 @@ export default function MyOkrs() {
   const vis = useMemo(() => db && me ? visiblePositionIds(db, me, role, unit) : new Set<string>(), [db, me, role, unit]);
   if (!db || !me) return null;
   const months = periodMonths(p);
-  const people = db.positions.filter(x => vis.has(x.id) && x.status !== 'Archived' && (group ? x.unit_id === unit || x.id === me.id : true))
+  const people = db.positions.filter(x => vis.has(x.id) && !isVacant(x) && (group ? x.unit_id === unit || x.id === me.id : true))
     .filter(x => db.objectives.some(o => liveObj(o) && o.owner_position_id === x.id) || db.key_results.some(k => !k.retired_at && k.owner_position_id === x.id) || db.activity_plan_lines.some(a => a.owner_position_id === x.id && !a._hidden))
     .sort((a, b) => (a.id === me.id ? -1 : b.id === me.id ? 1 : 0) || String(a.holder_name || a.title).localeCompare(String(b.holder_name || b.title)));
   const sel = who === 'all' ? people : people.filter(x => x.id === (who === 'me' ? me.id : who));

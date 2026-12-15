@@ -1,7 +1,7 @@
 import { useState, useSyncExternalStore } from 'react';
 import { Link } from 'react-router-dom';
 import { Targets } from './work/Plan';
-import { useData, useSave, byId, posName, managerOf, visiblePositionIds, type DB, type Row } from '../lib/data';
+import { useData, useSave, byId, posName, managerOf, isVacant, visiblePositionIds, type DB, type Row } from '../lib/data';
 import { sb } from '../lib/supabase';
 import { ontimeCount, krActivities, activityIn, krSources, krState, objScore, objState, krsOf, childObjectives, fmt, pct, MONTHS, periodLabel, periodMonths, krTarget, krActual, monthlyValues, curMonth, qOfMonth, AGG_NAME, DIR_NAME, currentPeriod, orgScore, avg, weighted, dueWeighted, subtreeIds, unitOfObjective, krDrivers, ownShare, liveObj, type Period } from '../lib/calc';
 import { Page, Cmd, Ring, Bar, Pill, Drawer, Empty, Seg, PeriodPicker, usePeriod, StatusStack, Modal, StatePill, OrgFilter, NumIn, ViewTabs, WeightSplit, splitColor, MoreMenu } from '../lib/ui';
@@ -95,7 +95,7 @@ export function PersonCascade({ unit, p }: { unit: string; p: Period }) {
   const vis = visiblePositionIds(db, me, role, unit);
   const objs = db.objectives.filter(o => o.unit_id === unit && liveObj(o) && o.owner_position_id && vis.has(o.owner_position_id));
   const by = new Map<string, Row[]>(); objs.forEach(o => (by.get(o.owner_position_id) || by.set(o.owner_position_id, []).get(o.owner_position_id)!).push(o));
-  const owners = [...by.keys()].map(id => byId(db.positions, id)).filter(Boolean) as Row[];
+  const owners = [...by.keys()].map(id => byId(db.positions, id)).filter(x => x && !isVacant(x)) as Row[];
   const ownerIds = new Set(owners.map(o => o.id));
   const up = (pos: Row): Row | undefined => { let m = managerOf(db, pos), n = 0; while (m && !ownerIds.has(m.id) && n++ < 8) m = managerOf(db, m); return m && ownerIds.has(m.id) && m.id !== pos.id ? m : undefined; };
   const kids = new Map<string, Row[]>(); const roots: Row[] = [];

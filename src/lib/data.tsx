@@ -171,9 +171,19 @@ export async function notifyPositions(db: DB, posIds: (string | null | undefined
   if (users.length) { const { sb } = await import('./supabase'); await sb.rpc('notify', { user_ids: users, kind, title, body: body || null, link: link || null }); }
 }
 /** The head position of a position's organisation (or of the level above when it heads its own). */
+/** A seat with nobody in it: it carries objectives for its organisation but is skipped when work or approvals flow upward. */
+export const isVacant = (p: Row | undefined | null) => !p || p.status === 'Vacant' || p.status === 'Archived' || !p.holder_name;
+/** Who a position reports to: the person it was set to report to (Team & departments), otherwise the nearest filled head above it in the organisation.
+ *  Vacant seats are hollow tubes: they are skipped until someone fills them, then they count again. */
 export function managerOf(db: DB, pos: Row): Row | undefined {
+  let o = pos.reports_to_position_id ? byId(db.positions, pos.reports_to_position_id) : undefined; let n = 0;
+  while (o && isVacant(o) && n++ < 8) o = o.reports_to_position_id ? byId(db.positions, o.reports_to_position_id) : orgHead(db, o);
+  if (o && !isVacant(o) && o.id !== pos.id) return o;
+  return orgHead(db, pos);
+}
+function orgHead(db: DB, pos: Row): Row | undefined {
   let org = db.org_units.find(u => u.id === pos.org_unit_id);
-  while (org) { const h = db.positions.find(p => p.org_unit_id === org!.id && p.level !== 'employee' && p.id !== pos.id); if (h) return h; org = db.org_units.find(u => u.id === org!.parent_id); }
+  while (org) { const h = db.positions.find(p => p.org_unit_id === org!.id && p.level !== 'employee' && p.id !== pos.id && !isVacant(p)); if (h) return h; org = db.org_units.find(u => u.id === org!.parent_id); }
   return undefined;
 }
 
@@ -183,7 +193,7 @@ export const SCOPE_NAME: Record<ScopeKind, string> = { all: 'All units', busines
 export const byId = (rows: Row[], id: any) => rows.find(r => r.id === id);
 export function orgPath(db: DB, id: string | null | undefined): Row[] { const out: Row[] = []; let cur = byId(db.org_units, id); while (cur) { out.unshift(cur); cur = byId(db.org_units, cur.parent_id); } return out; }
 export function orgChildren(db: DB, id: string) { return db.org_units.filter(u => u.parent_id === id).sort((a, b) => a.sort - b.sort); }
-export function posName(db: DB, id: any) { const p = byId(db.positions, id); return p ? (p.holder_name || p.title) : '—'; }
+export function posName(db: DB, id: any) { const p = byId(db.positions, id); if (!p) return '—'; if (p.holder_name) return p.holder_name; const o = byId(db.org_units, p.org_unit_id); return p.status === 'Vacant' && o ? `${o.name} (organisation)` : p.title; }
 
 /** Whose work and results a person may see. Team members: only their own. Department and division heads (and finance): their organisation and
  *  everything below it. Unit heads and planning heads: their whole unit. Group Strategy, system admin and top management: any unit (the one picked). */
