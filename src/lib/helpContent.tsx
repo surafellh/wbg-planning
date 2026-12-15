@@ -298,6 +298,7 @@ export const PAGE_QA: Record<string, { name: string; qa: QA }> = {
   ] },
   '/studio/team': { name: 'Team & departments', qa: [
     ['What can I do here?', 'See the people in your department (or unit) and change which department each one sits in.'],
+    ['Someone took over planning from the unit head. How do they edit everyone\'s activities?', 'Unit head, planning head or Group Strategy: press Give in the "Edits the whole unit\'s plan" column. They can then add and edit every activity, objective and key result in the unit, including ones the head entered, and record progress for everyone. Press again to remove it.'],
     ['Why can I not move someone?', 'You cannot move yourself, or people at your own level or above. Ask your unit head or Group Strategy.'],
     ['Can I change a role or email?', 'No. Corporate Planning does that in People & access.'],
   ] },

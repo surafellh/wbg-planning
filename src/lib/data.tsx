@@ -81,7 +81,8 @@ export function DataProvider({ user, children }: { user: any; children: ReactNod
     return [...myPositions].sort((a, b) => RANK.indexOf(a.role) - RANK.indexOf(b.role))[0] || null;
   }, [viewAs, db, myPositions, realRole]);
   const role: Role = (me?.role as Role) || 'none';
-  const can = useCallback((cap: string) => (CAPS[cap] || []).includes(role), [role]);
+  const planner = !!me?.plans_for_unit;
+  const can = useCallback((cap: string) => (CAPS[cap] || []).includes(role) || (planner && (cap === 'editPlan' || cap === 'editOKR')), [role, planner]);
 
   const units = useMemo(() => (db?.org_units || []).filter(u => u.kind === 'unit' && u.pilot).sort((a, b) => a.sort - b.sort), [db]);
   const unit = useMemo(() => {
@@ -152,7 +153,7 @@ export function useWindows() {
   const studioAdmin = has('studio_admin', ['super_admin', 'group_strategy']);
   const wp = db?.settings.work_pages || {}; const work = (k: string) => !wp[k] || (wp[k] as string[]).includes(role);
   const full = has('insights', ['super_admin', 'group_strategy', 'executive', 'unit_head', 'planning_head', 'finance', 'dept_head', 'div_head']);
-  return { work, fullInsights: full, insights: full || moduleOn(db, 'member_insights'), insightsAll: has('insights', ['super_admin', 'group_strategy', 'executive', 'unit_head', 'planning_head', 'finance', 'dept_head', 'div_head']), studio: has('studio', ['super_admin', 'group_strategy', 'planning_head', 'finance', 'unit_head', 'dept_head', 'div_head', 'employee']), studioAdmin, team: !studioAdmin && ['unit_head', 'planning_head', 'dept_head', 'div_head'].includes(role), audit: studioAdmin || ['unit_head', 'planning_head'].includes(role), item: (k: string) => (k === 'projects' && !moduleOn(db, 'projects') ? false : studioAdmin || item(k)) };
+  return { work, fullInsights: full, insights: full || moduleOn(db, 'member_insights'), insightsAll: has('insights', ['super_admin', 'group_strategy', 'executive', 'unit_head', 'planning_head', 'finance', 'dept_head', 'div_head']), studio: has('studio', ['super_admin', 'group_strategy', 'planning_head', 'finance', 'unit_head', 'dept_head', 'div_head', 'employee']), studioAdmin, team: studioAdmin || ['unit_head', 'planning_head', 'dept_head', 'div_head'].includes(role), audit: studioAdmin || ['unit_head', 'planning_head'].includes(role), item: (k: string) => (k === 'projects' && !moduleOn(db, 'projects') ? false : studioAdmin || item(k)) };
 }
 /** Who may enter financial actuals: the roles set in Studio → Configuration → Access (default Finance, planners, Group) plus members of the organisations chosen there (e.g. the Finance department). */
 export function canEnterActuals(db: DB | null, me: Row | null, role: string) {
@@ -185,7 +186,7 @@ export function posName(db: DB, id: any) { const p = byId(db.positions, id); ret
  *  everything below it. Unit heads and planning heads: their whole unit. Group Strategy, system admin and top management: any unit (the one picked). */
 export function visiblePositionIds(db: DB, me: Row, role: string, unit?: string | null): Set<string> {
   if (['super_admin', 'group_strategy', 'executive'].includes(role)) { const u = unit || me.unit_id; return new Set(db.positions.filter(p => p.unit_id === u).map(p => p.id).concat(me.id)); }
-  if (['unit_head', 'planning_head', 'finance'].includes(role)) return new Set(db.positions.filter(p => p.unit_id === me.unit_id).map(p => p.id).concat(me.id));
+  if (['unit_head', 'planning_head', 'finance'].includes(role) || me.plans_for_unit) return new Set(db.positions.filter(p => p.unit_id === me.unit_id).map(p => p.id).concat(me.id));
   if (['dept_head', 'div_head'].includes(role)) {
     const ids = new Set<string>([me.org_unit_id]); let grew = true;
     while (grew) { grew = false; db.org_units.forEach(u => { if (u.parent_id && ids.has(u.parent_id) && !ids.has(u.id)) { ids.add(u.id); grew = true; } }); }
