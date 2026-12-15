@@ -1,7 +1,7 @@
 /* STUDIO WINDOW — advanced, editable views: process monitor, strategy builder, scorecards, framework & rules, audit. */
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useData, useSave, useTerms, byId, posName, ROLE_NAME, FRAMEWORKS, STUDIO_ITEMS, STUDIO_LABELS, WORK_PAGES, CAPS, type DB, type Row } from '../../lib/data';
+import { useData, useSave, useTerms, byId, posName, ROLE_NAME, FRAMEWORKS, STUDIO_ITEMS, STUDIO_LABELS, WORK_PAGES, CAPS, moduleOn, type DB, type Row } from '../../lib/data';
 import { sb } from '../../lib/supabase';
 import { krsOf, krState, currentPeriod, subtreeIds, weekStart, ymd, workStats, delivScore, lastActualMonth, MONTHS, qOfMonth, curMonth, pct, fmt, krTarget, cutoffLabel } from '../../lib/calc';
 import { Page, Cmd, Pill, Modal, Empty, Seg, NumIn, Bar, UnitPicker , MoreMenu, WeightSplit, splitColor } from '../../lib/ui';
@@ -61,7 +61,7 @@ export function Monitor() {
         {cols.map(([k]) => <td key={k}><span className={'cell ' + h[k].tone} data-tip={h[k].tip}>{h[k].v}</span></td>)}</tr>)}
     </tbody></table></div>
     <h2 style={{ margin: '18px 0 8px' }}>Cycle steps</h2>
-    <div className="cycle-steps">{[['Strategy', 'Pillars, goals, identity', '/studio/strategy'], [`${t('objective')} plan`, 'Objectives, key results, cascade, weights', '/studio/okr'], ['Annual plan', 'Revenue, budget, cash; two-step approval', '/studio/revenue'], ['Resources', 'Funds and the waterline', '/studio/resources'], ['Quarter', 'Targets, deliverables, scorecards', '/studio/scorecards'], ['Month & week', 'Deliverables, activities, check-ins', '/insights/people-work'], ['Review & rescope', 'Results, rescope, versions', '/studio/rescope']].map(([a, b, l], i) => <Link key={a} to={l} className="cstep"><i>{i + 1}</i><b>{a}</b><small>{b}</small></Link>)}</div>
+    <div className="cycle-steps">{[['Strategy', 'Pillars, goals, identity', '/studio/strategy'], [`${t('objective')} plan`, 'Objectives, key results, cascade, weights', '/studio/okr'], ['Annual plan', 'Revenue, budget, cash; two-step approval', '/studio/revenue'], ['Resources', 'Funds and the waterline', '/studio/resources'], ['Quarter', moduleOn(db, 'scorecards') ? 'Targets, deliverables, scorecards' : 'Targets and deliverables', moduleOn(db, 'scorecards') ? '/studio/scorecards' : '/studio/targets'], ['Month & week', 'Deliverables, activities, check-ins', '/insights/people-work'], ['Review & rescope', 'Results, rescope, versions', '/studio/rescope']].map(([a, b, l], i) => <Link key={a} to={l} className="cstep"><i>{i + 1}</i><b>{a}</b><small>{b}</small></Link>)}</div>
   </Page>;
 }
 
@@ -217,7 +217,7 @@ export function Framework() {
       <div className="card stack"><h2>Notifications</h2><p className="note">Who gets told what. Turning one off stops that notification for everyone.</p><div className="g3">
         {Object.entries({ blocker: 'Stuck activity → manager and helping unit', deliverable: 'Deliverable delivered / proposed → manager', week: 'Week summary or month plan submitted → manager', feedback: 'Manager feedback → person', scorecard: 'Scorecard ready / agreed / discuss', okr: 'Objective approved or returned', replan: 'ERP replan requests', message: 'Direct messages' }).map(([k, l]) => <Sw key={k} label={l} on={nt[k] !== false} set={v => put('notify', { ...nt, [k]: v })} />)}</div></div></>}
     {tab === 'modules' && <div className="card stack"><h2>Optional modules</h2><p className="note">Modules add department-specific features. Turning one off hides it everywhere; its data is kept.</p>
-      {[['member_insights', 'Insights pane for team members', 'A personal Insights window for roles without full Insights: My insights and the Strategic plan.'], ['projects', 'Project portfolio (PMO)', 'Studio → Project portfolio for PMO; Insights → Projects for leaders.'], ['weekly_cash', 'Weekly cash flow', 'Record → Financial actuals → weekly cash; Reports → Weekly cash.'], ['erp_replan', 'ERP OKR replan', 'Replan campaign for deliverables brought over from personal ERP OKRs.'], ['messages', 'Messages', 'Direct messages in the Inbox.']].map(([k, l, d]) => <div key={k} className="row" style={{ gap: 10 }}><Sw label={l} on={mods[k]?.enabled !== false} set={v => put('modules', { ...mods, [k]: { ...(mods[k] || {}), enabled: v } })} /><span className="mini">{d}</span></div>)}</div>}
+      {[['member_insights', 'Insights pane for team members', 'A personal Insights window for roles without full Insights: My insights and the Strategic plan.'], ['projects', 'Project portfolio (PMO)', 'Studio → Project portfolio for PMO; Insights → Projects for leaders.'], ['weekly_cash', 'Weekly cash flow', 'Record → Financial actuals → weekly cash; Reports → Weekly cash.'], ['erp_replan', 'ERP OKR replan', 'Replan campaign for deliverables brought over from personal ERP OKRs.'], ['messages', 'Messages', 'Direct messages in the Inbox.'], ['scorecards', 'Quarter scorecards', 'Studio → Scorecards: a proposed quarter agreement per person that the person agrees; plus the agree card in My result. Off by default.']].map(([k, l, d]) => <div key={k} className="row" style={{ gap: 10 }}><Sw label={l} on={moduleOn(db, k)} set={v => put('modules', { ...mods, [k]: { ...(mods[k] || {}), enabled: v } })} /><span className="mini">{d}</span></div>)}</div>}
   </Page>;
 }
 

@@ -64,6 +64,7 @@ export function DataProvider({ user, children }: { user: any; children: ReactNod
         [...TABLES, ...OPTIONAL_TABLES].forEach(t => { if (!next[t]) next[t] = []; });
         next.missing = [...((prev?.missing || []) as string[]).filter((t: string) => !list.includes(t)), ...missing];
         next.settings = Object.fromEntries((next.app_settings as Row[]).map(r => [r.key, r.value])); setCalendar(next.settings.calendar);
+        if (!moduleOn(next, 'scorecards')) { next.scorecards = []; next.scorecard_items = []; }
         next.cache = new Map();
         return next;
       });
@@ -142,7 +143,9 @@ export const STUDIO_ITEMS: Record<string, string[]> = {
 export const STUDIO_LABELS: Record<string, string> = { monitor: 'Process monitor', strategy: 'Strategy builder', okr: 'Objective planner', targets: 'Targets & progress', revenue: 'Revenue plan', budget: 'Budget', resources: 'Resources', rescope: 'Rescope & versions', calendar: 'Planning calendar', scorecards: 'Scorecards', projects: 'Project portfolio', replan: 'ERP OKR replan', behaviour: 'Behavioural evaluation' };
 export const WORK_PAGES: Record<string, string> = { strategy: 'How we cascade', plan: 'Plan', record: 'Record', inbox: 'Inbox', evaluations: 'Evaluations', ontime: 'On-time tasks', me: 'My performance' };
 /** Optional modules (Studio → Configuration → Modules). */
-export function moduleOn(db: DB | null, k: string) { const m = db?.settings.modules || {}; return m[k]?.enabled !== false; }
+/** Modules listed in OFF_BY_DEFAULT stay hidden until switched on in Studio → Configuration → Modules. */
+const OFF_BY_DEFAULT = ['scorecards'];
+export function moduleOn(db: DB | null, k: string) { const m = db?.settings.modules || {}; return OFF_BY_DEFAULT.includes(k) ? m[k]?.enabled === true : m[k]?.enabled !== false; }
 /** Which windows a role can open (configurable in Studio → Framework & rules). */
 export function useWindows() {
   const { db, role, me } = useData(); const w = db?.settings.windows || {};

@@ -73,7 +73,7 @@ export function Inbox({ embedded }: { embedded?: boolean }) {
   const dels = db.deliverables.filter(d => d.status === 'done' && ids.has(d.owner_position_id));
   const weeks = db.week_reviews.filter(r => ids.has(r.position_id) && r.submitted_at && !r.feedback_at);
   const discuss = db.scorecards.filter(s => ids.has(s.position_id) && s.status === 'Discuss');
-  const noCard = team.filter(p => p.level === 'employee' && !db.scorecards.some(s => s.position_id === p.id && s.quarter === q));
+  const noCard = !moduleOn(db, 'scorecards') ? [] : team.filter(p => p.level === 'employee' && !db.scorecards.some(s => s.position_id === p.id && s.quarter === q));
   const stuck = db.activities.filter(a => a.status === 'Stuck' && ids.has(a.owner_position_id));
   const proposed = db.deliverables.filter(d => d.source === 'proposed' && d.status !== 'removed' && ids.has(d.owner_position_id));
   const erp = db.deliverables.filter(d => d.source === 'erp' && d.status !== 'removed' && (ids.has(d.owner_position_id) || d.owner_position_id === me.id));
