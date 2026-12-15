@@ -1,7 +1,7 @@
 import { useState, useSyncExternalStore } from 'react';
 import { Link } from 'react-router-dom';
 import { Targets } from './work/Plan';
-import { useData, useSave, byId, posName, type DB, type Row } from '../lib/data';
+import { useData, useSave, byId, posName, managerOf, visiblePositionIds, type DB, type Row } from '../lib/data';
 import { sb } from '../lib/supabase';
 import { ontimeCount, krActivities, activityIn, krSources, krState, objScore, objState, krsOf, childObjectives, fmt, pct, MONTHS, periodLabel, periodMonths, krTarget, krActual, monthlyValues, curMonth, qOfMonth, AGG_NAME, DIR_NAME, currentPeriod, orgScore, avg, weighted, dueWeighted, subtreeIds, unitOfObjective, krDrivers, ownShare, liveObj, type Period } from '../lib/calc';
 import { Page, Cmd, Ring, Bar, Pill, Drawer, Empty, Seg, PeriodPicker, usePeriod, StatusStack, Modal, StatePill, OrgFilter, NumIn, ViewTabs, WeightSplit, splitColor, MoreMenu } from '../lib/ui';
@@ -87,10 +87,42 @@ export function CascadeToggle() {
   const m = useCascadeMode();
   return <Seg value={m} options={[['org', 'By organisation'], ['person', 'By person']]} onChange={v => { cascadeMode = v; try { localStorage.setItem('cascade_mode', v); } catch { /* ignore */ } cascadeSubs.forEach(f => f()); }} />;
 }
+
+/** The cascade by person: each person with the objectives they own and the key results under them, nested by who reports to whom. Not tied to the organisation's objectives. */
+export function PersonCascade({ unit, p }: { unit: string; p: Period }) {
+  const { db, me, role } = useData(); const [kr, setKr] = useState<string | null>(null); const [shut, setShut] = useState<Set<string>>(new Set());
+  if (!db || !me) return null;
+  const vis = visiblePositionIds(db, me, role, unit);
+  const objs = db.objectives.filter(o => o.unit_id === unit && liveObj(o) && o.owner_position_id && vis.has(o.owner_position_id));
+  const by = new Map<string, Row[]>(); objs.forEach(o => (by.get(o.owner_position_id) || by.set(o.owner_position_id, []).get(o.owner_position_id)!).push(o));
+  const owners = [...by.keys()].map(id => byId(db.positions, id)).filter(Boolean) as Row[];
+  const ownerIds = new Set(owners.map(o => o.id));
+  const up = (pos: Row): Row | undefined => { let m = managerOf(db, pos), n = 0; while (m && !ownerIds.has(m.id) && n++ < 8) m = managerOf(db, m); return m && ownerIds.has(m.id) && m.id !== pos.id ? m : undefined; };
+  const kids = new Map<string, Row[]>(); const roots: Row[] = [];
+  owners.forEach(o => { const m = up(o); if (m) (kids.get(m.id) || kids.set(m.id, []).get(m.id)!).push(o); else roots.push(o); });
+  const rank = ['unit_head', 'planning_head', 'dept_head', 'div_head', 'employee']; const ord = (a: Row, b: Row) => (rank.indexOf(a.role) - rank.indexOf(b.role)) || String(a.holder_name || a.title).localeCompare(String(b.holder_name || b.title));
+  const Person = ({ pos, depth }: { pos: Row; depth: number }) => {
+    const mine = (by.get(pos.id) || []).sort((a, b) => ['unit', 'department', 'division', 'individual'].indexOf(a.level) - ['unit', 'department', 'division', 'individual'].indexOf(b.level) || String(a.text).localeCompare(b.text));
+    const open = !shut.has(pos.id); const sub = (kids.get(pos.id) || []).sort(ord);
+    return <div className="obj" style={{ marginLeft: depth ? 14 : 0 }}>
+      <div className="objh"><div className="ot"><button className="linkbtn" onClick={() => setShut(x => { const n = new Set(x); n.has(pos.id) ? n.delete(pos.id) : n.add(pos.id); return n; })}>{open ? '▾' : '▸'}</button> <b>{pos.holder_name || pos.title}</b>
+        <div className="om">{pos.holder_name ? pos.title + ' · ' : 'Vacant · '}{byId(db.org_units, pos.org_unit_id)?.name} · {mine.length} objective{mine.length === 1 ? '' : 's'}{sub.length ? ` · ${sub.length} reporting` : ''}</div></div></div>
+      {open && <>{mine.map(o => { const ks = krsOf(db, o.id); const par = o.parent_objective_id ? byId(db.objectives, o.parent_objective_id) : null;
+        return <div key={o.id} className="obj" style={{ marginLeft: 14 }}><div className="objh"><Ring p={objScore(db, o, p)} size={34} />
+          <div className="ot">{o.text}<div className="om"><span className="lvl">{o.level === 'individual' ? 'Personal' : LVL[o.level] || o.level}</span> · {o.status}{par && <> · adds to “{String(par.text).slice(0, 70)}”{o.weight_to_parent != null ? ` (${fmt(Number(o.weight_to_parent))}%)` : ''}</>}</div></div></div>
+          <div className="krl">{ks.map(k => <KrRow key={k.id} k={k} p={p} onOpen={setKr} />)}{!ks.length && <p className="note">No key results yet.</p>}</div></div>; })}
+        {sub.length > 0 && <div className="kids">{sub.map(c => <Person key={c.id} pos={c} depth={depth + 1} />)}</div>}</>}
+    </div>;
+  };
+  if (!owners.length) return <Empty>No objectives with an owner yet.</Empty>;
+  return <div><p className="note" style={{ margin: '0 0 8px' }}>By person: each person and what they own, with people reporting to them nested below. “Adds to” shows which objective it feeds.</p>
+    {roots.sort(ord).map(r => <Person key={r.id} pos={r} depth={0} />)}
+    {kr && <KrDrawer id={kr} p={p} onClose={() => setKr(null)} />}</div>;
+}
 export function WeightChip({ w, of }: { w: number; of: string }) { return <span className="wchip" data-tip={`Carries ${fmt(w)}% of ${of}`}><i><b style={{ width: Math.min(100, w) + '%' }} /></i>{fmt(w)}% of {of}</span>; }
 export function ObjCard({ o, p, onKr, depth = 0, extra }: { o: Row; p: Period; onKr: (id: string) => void; depth?: number; extra?: (o: Row) => React.ReactNode }) {
-  const { db, line } = useData(); const [open, setOpen] = useState(depth < 1); const mode = useCascadeMode(); if (!db) return null;
-  const ks = krsOf(db, o.id); const kids = childObjectives(db, o.id).concat(db.objectives.filter(c => c.parent_kr_id && c.status !== 'Archived' && ks.some(k => k.id === c.parent_kr_id))).filter(c => mode === 'person' || c.level !== 'individual').filter(c => !line || line.objs.has(c.id));
+  const { db, line } = useData(); const [open, setOpen] = useState(depth < 1); if (!db) return null;
+  const ks = krsOf(db, o.id); const kids = childObjectives(db, o.id).concat(db.objectives.filter(c => c.parent_kr_id && c.status !== 'Archived' && ks.some(k => k.id === c.parent_kr_id))).filter(c => c.level !== 'individual').filter(c => !line || line.objs.has(c.id));
   const org = byId(db.org_units, o.org_unit_id); const st = objState(db, o, p); const below = o.parent_objective_id || o.parent_kr_id;
   const own = ks.length && kids.length ? ownShare(db, o) : null;
   return <div className="obj">
@@ -243,7 +275,7 @@ function PlanFeeds({ db, unit, p, onKr }: { db: DB; unit: string; p: Period; onK
 }
 
 export function GoalsMap() {
-  const { db, unit, line } = useData(); const [kr, setKr] = useState<string | null>(null); const [p, setP] = usePeriod(); const [lvl, setLvl] = useState<'all' | 'off'>('all'); const [q, setQ] = useState('');
+  const { db, unit, line } = useData(); const cmode = useCascadeMode(); const [kr, setKr] = useState<string | null>(null); const [p, setP] = usePeriod(); const [lvl, setLvl] = useState<'all' | 'off'>('all'); const [q, setQ] = useState('');
   if (!db || !unit) return <Page title="Strategy map"><Empty>No unit selected.</Empty></Page>;
   const tree = unitGoalsTree(db, unit); const loose = unlinked(db, unit).filter(o => !line || line.objs.has(o.id));
   const hit = (o: Row): boolean => !q || o.text.toLowerCase().includes(q.toLowerCase()) || krsOf(db, o.id).some(k => k.title.toLowerCase().includes(q.toLowerCase())) || (byId(db.org_units, o.org_unit_id)?.name || '').toLowerCase().includes(q.toLowerCase()) || childObjectives(db, o.id).some(hit);
@@ -255,7 +287,8 @@ export function GoalsMap() {
       <li><b>Status is judged on pace.</b> Halfway through a quarter, a key result at 50% of its quarter target is on track. The rule is set in Settings → Rules.</li></ul></>}>
     <ViewTabs items={[['/insights/map', 'Strategy map', 'Pillar → goal → objectives → key results, with progress'], ['/insights/alignment', 'Cascade & owners', 'How objectives cascade, who owns each one and how much it contributes']]} />
     <Cmd right={<><CascadeToggle /><input type="text" placeholder="Search objectives, key results, departments" value={q} onChange={e => setQ(e.target.value)} /><Seg value={lvl} options={[['all', 'All'], ['off', 'Off track only']]} onChange={setLvl} /><PeriodPicker value={p} onChange={setP} /></>} />
-    {!tree.length && !loose.length && <Empty>No strategy or OKRs loaded for this unit yet.</Empty>}
+    {cmode !== 'person' && !tree.length && !loose.length && <Empty>No strategy or OKRs loaded for this unit yet.</Empty>}
+    {cmode === 'person' ? <PersonCascade unit={unit} p={p} /> : <>
     <PlanFeeds db={db} unit={unit} p={p} onKr={setKr} />
     {tree.filter(({ goals }) => !line || goals.some(g => topObjectives(db, g.id).some(show))).map(({ p: pil, goals }) => <section className="pil" key={pil.id}>
       <div className="pilh">{pil.code} · {pil.name}<span className="sp" /><small>{pct(pillarScore(db, pil.id, p))}</small></div>
@@ -264,7 +297,7 @@ export function GoalsMap() {
           {os.map(o => <ObjCard key={o.id} o={o} p={p} onKr={setKr} />)}{!os.length && <p className="note">{lvl === 'off' ? 'Nothing off track.' : 'No objectives yet.'}</p>}</div>; })}
     </section>)}
     {loose.length > 0 && <section className="pil"><div className="pilh" style={{ background: 'var(--warn)' }}>Not linked to a goal yet · {loose.length}</div>
-      {loose.filter(show).map(o => <ObjCard key={o.id} o={o} p={p} onKr={setKr} />)}</section>}
+      {loose.filter(show).map(o => <ObjCard key={o.id} o={o} p={p} onKr={setKr} />)}</section>}</>}
     {kr && <KrDrawer id={kr} p={p} onClose={() => setKr(null)} />}
   </Page>;
 }
