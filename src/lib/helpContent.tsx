@@ -265,6 +265,11 @@ export const PAGE_QA: Record<string, { name: string; qa: QA }> = {
   '/studio/calendar': { name: 'Planning calendar', qa: [
     ['What is this?', 'When each plan is made, by whom, and where it stands.'],
   ] },
+  '/okrs': { name: 'My OKRs', qa: [
+    ['What is this?', 'All your objectives, with the key results under each and the activities under each key result, in one list. Click a key result for its detail.'],
+    ['Can I see my team\'s?', 'Heads and chiefs: pick a person in the list to see only theirs, or choose Everyone. Group Strategy: choose the unit at the top first.'],
+    ['Where do the bars come from?', 'Progress for the period you choose (month, quarter, half, year). Activities show actual against plan.'],
+  ] },
   '/studio/scorecards': { name: 'Scorecards', qa: [
     ['What is a scorecard?', 'The quarter agreement of what a person will be measured on.'],
     ['Who does what?', 'The manager proposes, the person discusses and agrees. The status shows where it is, for example Discuss while the person is still talking it over.'],
