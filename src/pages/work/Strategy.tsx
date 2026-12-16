@@ -64,7 +64,7 @@ export function OurStrategy() {
 
 /** The strategic plan everyone can read — the whole of it: the Group's vision, mission, values, all pillars and goals, and the unit's own plan. */
 export function StrategicPlan() {
-  const { db, me, can, unit: selUnit } = useData(); const { t } = useTerms(); const [p, setP] = usePeriod(); const [view, setView] = useState<'group' | 'unit'>(() => new URLSearchParams(location.search).get('view') === 'unit' ? 'unit' : 'group'); const [ed, setEd] = useState(false); if (!db || !me) return null;
+  const { db, me, can, unit: selUnit } = useData(); const { t } = useTerms(); const [p, setP] = usePeriod(); const [showUnits, setShowUnits] = useState(true); const [view, setView] = useState<'group' | 'unit'>(() => new URLSearchParams(location.search).get('view') === 'unit' ? 'unit' : 'group'); const [ed, setEd] = useState(false); if (!db || !me) return null;
   const uid = can('seeGroup') && selUnit ? selUnit : me.unit_id;
   const group = db.org_units.find(x => x.kind === 'group'); const unit = byId(db.org_units, uid);
   const gst = db.strategy_statements.find(s => s.unit_id === group?.id); const ust = db.strategy_statements.find(s => s.unit_id === uid);
@@ -78,10 +78,12 @@ export function StrategicPlan() {
       <div className="row">{view === 'unit' && <UnitPicker />}<Seg value={view} options={[['group', 'Group strategic plan'], ['unit', can('seeGroup') ? 'Unit plan' : unit?.name || 'Our unit']]} onChange={setView} /><PeriodPicker value={p} onChange={setP} /></div></div>
     {view === 'group' ? <>
       <Ident st={gst} who="Group" />
-      <section className="lsec"><h3>{db.group_pillars.length} {t('pillar', true).toLowerCase()} and {db.group_goals.length} {t('goal', true).toLowerCase()}</h3>
+      <section className="lsec"><h3>{db.group_pillars.length} {t('pillar', true).toLowerCase()} and {db.group_goals.length} {t('goal', true).toLowerCase()}<span className="sp" /><label className="mini" style={{ fontWeight: 400 }}><input type="checkbox" checked={showUnits} onChange={e => setShowUnits(e.target.checked)} /> Show every unit's goals under each Group goal</label></h3>
         <div className="pilgrid">{db.group_pillars.slice().sort((a, b) => a.sort - b.sort).map(pil => <div key={pil.id} className="pilcard"><div className="ph"><b>{pil.code} · {pil.name}</b></div>{pil.description && <div className="note">{pil.description}</div>}
           {db.group_goals.filter(g => g.pillar_id === pil.id).sort((a, b) => (a.code || '').localeCompare(b.code || '', undefined, { numeric: true })).map(g => { const units = db.unit_goals.filter(u => u.group_goal_id === g.id).map(u => byId(db.org_units, u.unit_id)?.name).filter(Boolean);
-            return <div key={g.id} className="lg row"><span style={{ flex: 1 }}>{g.code} {g.name}{units.length > 0 && <div className="mini">served by {Array.from(new Set(units)).join(', ')}</div>}</span>{served.has(g.id) && <Pill tone="good">we serve this</Pill>}</div>; })}</div>)}</div></section></>
+            const ugs = db.unit_goals.filter(u => u.group_goal_id === g.id).sort((x, y) => String(byId(db.org_units, x.unit_id)?.name || '').localeCompare(String(byId(db.org_units, y.unit_id)?.name || '')) || String(x.code || '').localeCompare(String(y.code || ''), undefined, { numeric: true }));
+            return <div key={g.id} className="lg"><div className="row"><span style={{ flex: 1 }}><b>{g.code}</b> {g.name}{!showUnits && units.length > 0 && <div className="mini">served by {Array.from(new Set(units)).join(', ')}</div>}</span>{served.has(g.id) && <Pill tone="good">we serve this</Pill>}</div>
+              {showUnits && (ugs.length ? <div style={{ marginLeft: 16, marginTop: 4 }}>{ugs.map(u => <div key={u.id} className="mini" style={{ display: 'flex', gap: 8, padding: '2px 0' }}><span className="lvl" style={{ whiteSpace: 'nowrap' }}>{byId(db.org_units, u.unit_id)?.name || 'Unit'}</span><span style={{ flex: 1 }}>{u.code ? u.code + ' · ' : ''}{u.name}</span></div>)}</div> : <div className="mini note" style={{ marginLeft: 16 }}>No unit has taken this goal on yet.</div>)}</div>; })}</div>)}</div></section></>
     : <>
       <Ident st={ust || gst} who={ust ? (unit?.name || 'Unit') : 'Group'} />
       {!ust && <p className="note">{unit?.name} uses the Group vision and mission{unit?.unit_type === 'function' ? ' — it is a corporate function working to the Group strategy' : ''}.</p>}
