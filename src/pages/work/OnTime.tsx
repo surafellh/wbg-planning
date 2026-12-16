@@ -5,6 +5,7 @@ import { useData, useSave, byId, type Row } from '../../lib/data';
 import { sb } from '../../lib/supabase';
 import { FY, fmt, ymd, ontimePeriods, ontimeCount, ontimeTarget, titlePct, titleDays, suggestDeadline, currentPeriod, cutoffLabel, CAL, type OntimeStatus, type OntimePeriod } from '../../lib/calc';
 import { Page, Cmd, Seg, Pill, Empty, Modal, NumIn } from '../../lib/ui';
+import { etDateTime } from '../../lib/ethiopian';
 
 const TONE: Record<OntimeStatus, string> = { ontime: 'good', late: 'warn', missing: 'bad', due: 'info', future: 'none', excused: 'none', na: 'none' };
 const WORD: Record<OntimeStatus, string> = { ontime: 'On time', late: 'Late', missing: 'Missing', due: 'Due', future: 'Not yet', excused: 'Excused', na: 'No key results' };
@@ -15,15 +16,15 @@ const ruleText = (t: Row) => t.source === 'week_review' || t.deadline_rule === '
   : t.deadline_rule === 'month_close' ? `Month close — day ${CAL.monthClose} of the next ${t.frequency === 'quarterly' ? 'quarter' : 'month'} · planning calendar`
   : t.deadline_rule === 'quarter_plan' ? 'Before the quarter starts · planning calendar'
   : `${t.days_after} day${t.days_after === 1 ? '' : 's'} after the ${t.frequency === 'weekly' ? 'week' : t.frequency === 'quarterly' ? 'quarter' : 'month'} ends`;
-const dt = (d: Date | string) => new Date(d).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+const dt = (d: Date | string) => etDateTime(d instanceof Date ? d : new Date(d), { year: false });
 const pct = (v: number | null) => v == null ? '—' : Math.round(v * 100) + '%';
 /** Words in a key result that mark it as recurring, deadline-bound work. */
 const ONTIME_WORDS = /on time|on-time|timely|timeliness|submitted|submission|within (the )?(agreed|approved|statutory)? ?(deadline|timeline|schedule|reporting|sla|turnaround)|within \d+ (working |business )?days?|within (one|two|three|five) (working |business )?days?|by the \d|deadline|on schedule|report(s|ing)? (issued|submitted)|monthly report|filed/i;
 
 const HELP = <>
-  <h3>What this is</h3><p>Recurring work that has a deadline — a monthly performance report by the 5th, the weekly summary by Saturday 2 PM, VAT returns, the treasury report. Each period the owner marks it done (with evidence if required); the time is stamped by the server and cannot be back-dated.</p>
+  <h3>What this is</h3><p>Recurring work that has a deadline — a monthly performance report by the 5th, the weekly summary by {cutoffLabel()}, VAT returns, the treasury report. Each period the owner marks it done (with evidence if required); the time is stamped by the server and cannot be back-dated.</p>
   <h3>Counted automatically</h3><p>Every period is <b>on time</b>, <b>late</b> or <b>missing</b>. Two kinds need no clicks at all: the weekly summary (Record → This week) and key result check-ins — the app already knows when they were done.</p>
-  <h3>Planning calendar</h3><p>Planning work follows the planning calendar instead of a fixed number of days: monthly reports and actuals by the <b>month close</b> (day 9 of the next month), weekly updates by the <b>weekly cut-off</b> (Saturday 2 PM), quarter plans <b>before the quarter starts</b>. Change the calendar in Studio → Configuration → Cycle and every deadline follows.</p>
+  <h3>Planning calendar</h3><p>Planning work follows the planning calendar instead of a fixed number of days: monthly reports and actuals by the <b>month close</b> (day 9 of the next month), weekly updates by the <b>weekly cut-off</b> ({cutoffLabel()}), quarter plans <b>before the quarter starts</b>. Change the calendar in Studio → Configuration → Cycle and every deadline follows.</p>
   <h3>Key results</h3><p>Link a task to a key result such as “100% performance report on time”: its actual becomes the % of periods done on time, compared with the key result’s target. If the key result has no target set, the % in its wording is used (“≥95%” → 95%), otherwise 100%. “Within 5 days” in the wording sets the deadline to 5 days.</p></>;
 
 export function OnTimePage() {

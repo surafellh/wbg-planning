@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { sb } from './supabase';
 import { useData, useSave, type DB } from './data';
+import { etDateTime, gregTip } from './ethiopian';
 
 /** Users mentioned as @Firstname or @Full Name in a text. */
 export function mentionedUsers(db: DB, text: string): string[] {
@@ -23,7 +24,7 @@ export function Thread({ entity, id, link, title }: { entity: string; id: string
       setT('');
     }
   }
-  return <div className="stack" style={{ gap: 6 }}>{list.map(c => <div key={c.id} className="lg"><small>{c.created_at.slice(0, 16).replace('T', ' ')} · {db.profiles.find(p => p.id === c.created_by)?.full_name || 'someone'}</small><div>{c.body}</div></div>)}
+  return <div className="stack" style={{ gap: 6 }}>{list.map(c => <div key={c.id} className="lg"><small><span title={gregTip(c.created_at)}>{etDateTime(c.created_at)}</span> · {db.profiles.find(p => p.id === c.created_by)?.full_name || 'someone'}</small><div>{c.body}</div></div>)}
     <div className="row"><input type="text" style={{ flex: 1 }} value={t} onChange={e => setT(e.target.value)} placeholder="Write a comment — type @name to notify someone" onKeyDown={e => { if (e.key === 'Enter') post(); }} /><button className="btn sm" disabled={!t.trim()} onClick={post}>Post</button></div></div>;
 }
 

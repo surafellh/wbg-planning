@@ -5,6 +5,7 @@ import { sb, SPACE } from '../../lib/supabase';
 import { Page, Pill, Empty, Modal } from '../../lib/ui';
 import { useBehaviour, formsOf, formKeyOf, roundLabel, autoAssign, assignedMsg, rated, scorePerson, REL_NAME, RELATIONS, SCALE, SCALE_NAME, type Relation } from '../../lib/behaviour';
 import { FY, fmt } from '../../lib/calc';
+import { etDate } from '../../lib/ethiopian';
 
 export const EVAL_HELP = <>
   <h3>What this is</h3><p>Twice a year (H1 = Q1–Q2, H2 = Q3–Q4) each person is rated on behaviour by their supervisor, peers, subordinates and themselves. The behavioural result counts <b>30 points</b>; the OKR result counts <b>70 points</b>; together they make the final score out of 100.</p>
@@ -68,7 +69,7 @@ export function RateForm({ r, onClose, onDone, asTester }: { r: Row; onClose: ()
     </div>)}
     <label className="f">Comment (optional)<textarea rows={3} value={comment} disabled={locked} onChange={e => setComment(e.target.value)} /></label>
     <div className="row end" style={{ marginTop: 10 }}>
-      {locked ? <><span className="note">Submitted{r.submitted_at ? ' on ' + new Date(r.submitted_at).toLocaleDateString() : ''} — locked.</span><span className="sp" /><button className="btn" onClick={onClose}>Close</button></>
+      {locked ? <><span className="note">Submitted{r.submitted_at ? ' on ' + etDate(r.submitted_at) : ''} — locked.</span><span className="sp" /><button className="btn" onClick={onClose}>Close</button></>
         : <><span className="note">{missing ? `${missing} of ${all.length} statements still to rate` : 'All statements rated'}</span><span className="sp" /><button className="btn" disabled={busy} onClick={() => send(false)}>Save draft</button><button className="btn pri" disabled={busy || missing > 0} onClick={() => send(true)}>Submit</button></>}
     </div>
   </Modal>;

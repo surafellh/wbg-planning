@@ -10,6 +10,7 @@ import { Sheet, useDraft, type Col } from '../../lib/sheet';
 import { checkFiles, uploadFiles, FileChips, FILE_LIMITS, mb } from '../../lib/files';
 import { teamOf, WeekReview, TeamView, MonthView, CheckIns, Blockers } from '../Work';
 import { isHead, SaveBar, headedOrgs, useDetail, DetailToggle, PRI, orgOf, depOpts } from './Plan';
+import { etDate } from '../../lib/ethiopian';
 
 const LEADS = ['unit_head', 'planning_head', 'super_admin', 'group_strategy', 'executive'];
 const ST: [string, string][] = [['Not started', 'Not started'], ['In progress', 'In progress'], ['Done', 'Done'], ['Stuck', 'Blocked'], ['Delayed', 'Delayed'], ['Closed', 'Closed — will not be done']];
@@ -22,7 +23,7 @@ function ThisWeek() {
   const source = useMemo(() => { if (!db || !me) return []; const ids = new Set(people.map(p => p?.id));
     return db.activities.filter(a => ids.has(a.owner_position_id) && a.week_start === wk).sort((a, b) => Number(b.top) - Number(a.top) || (a.priority || 9) - (b.priority || 9))
       .map(a => ({ id: a.id, code: a.code || '', title: a.title, kind: a.kind || (a.unplanned ? 'Unplanned' : 'Task'), del: byId(db.deliverables, a.deliverable_id)?.title || (a.unplanned ? 'Unplanned' : ''), owner: a.owner_position_id, due: a.due_date || '', priority: a.priority != null ? String(a.priority) : '',
-        prev: a.prev_status ? `${a.prev_status}${a.prev_pct != null ? ' ' + a.prev_pct + '%' : ''}` : '', status: a.status, pct: a.pct, target: a.target, uom: a.uom || '', actual: a.actual, done: a.done_at ? String(a.done_at).slice(0, 10) : '',
+        prev: a.prev_status ? `${a.prev_status}${a.prev_pct != null ? ' ' + a.prev_pct + '%' : ''}` : '', status: a.status, pct: a.pct, target: a.target, uom: a.uom || '', actual: a.actual, done: a.done_at ? etDate(a.done_at) : '',
         blocker: a.blocker || '', help: a.help_from_unit || '', evidence: a.evidence_url || '', note: a.note || '', carried: a.carried_count || 0, upd: a.updated_at ? `${name(a.updated_by) || ''} ${String(a.updated_at).slice(5, 16).replace('T', ' ')}`.trim() : '' })); }, [db, me, people, wk]);
   const d = useDraft(source, [source]);
   if (!db || !me) return null;
@@ -95,7 +96,7 @@ function MyDeliverables() {
   const d = useDraft(source, [source]);
   if (!db || !me) return null;
   const open = (r: Row) => r.state !== 'accepted';
-  const cols: Col[] = [{ key: 'code', label: 'Ref', type: 'ro', width: 74 }, { key: 'title', label: t('deliverable'), type: 'ro', width: 240 }, { key: 'kind', label: 'Result type', type: 'ro', width: 110 }, { key: 'kr', label: t('key_result'), type: 'ro', width: 190 }, { key: 'due', label: 'Due', type: 'ro', width: 95 },
+  const cols: Col[] = [{ key: 'code', label: 'Ref', type: 'ro', width: 74 }, { key: 'title', label: t('deliverable'), type: 'ro', width: 240 }, { key: 'kind', label: 'Result type', type: 'ro', width: 110 }, { key: 'kr', label: t('key_result'), type: 'ro', width: 190 }, { key: 'due', label: 'Due', type: 'ro', width: 130, fmt: (v: string) => etDate(v) },
     { key: 'acts', label: 'Weekly tasks', type: 'ro', width: 110, fmt: (_, r) => { const a = db.activities.filter(x => x.deliverable_id === r.id); return a.length ? `${a.filter(x => x.status === 'Done').length} / ${a.length} done` : '—'; }, tip: 'Weekly activities linked to this deliverable.' },
     { key: 'target', label: 'Target', type: 'ro', width: 75 }, { key: 'actual', label: 'Achieved', type: 'number', width: 90, editable: open, tip: 'For target-based deliverables: the number reached.' }, { key: 'uom', label: 'Unit', type: 'ro', width: 60 }, { key: 'weight', label: 'Weight %', type: 'ro', width: 75 },
     { key: 'evidence', label: 'Evidence link', type: 'text', width: 200, editable: open, tip: 'A link to the document, photo or file that shows it is done.' }, { key: 'files', label: 'Files', type: 'ro', width: 170, tip: 'Evidence files attached when submitting — click one to view it.', fmt: (_: any, r: Row) => <FileChips deliverableId={r.id} canDelete={r.state !== 'accepted'} /> }, { key: 'note', label: 'Note', type: 'text', width: 180, editable: open },

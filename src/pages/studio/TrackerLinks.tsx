@@ -3,6 +3,7 @@ import { useData, useSave, byId, type Row } from '../../lib/data';
 import { sb } from '../../lib/supabase';
 import { isPlanActivity } from '../../lib/calc';
 import { Page, Cmd, Empty, Pill } from '../../lib/ui';
+import { ET_MONTHS, etDate, toEthDay } from '../../lib/ethiopian';
 
 const STOP = new Set(['the', 'and', 'for', 'with', 'of', 'to', 'in', 'on', 'a', 'an', 'all', 'from', 'by', 'at', 'is', 'are', 'that', 'this', 'weekly', 'monthly']);
 const words = (s: string) => new Set(String(s || '').toLowerCase().replace(/[^a-z0-9 ]+/g, ' ').split(/\s+/).filter(w => w.length > 2 && !STOP.has(w)).map(w => w.replace(/(ing|ed|es|s)$/, '')));
@@ -54,10 +55,10 @@ export function TrackerLinks() {
   const confirmAll = async () => { setBusy(true); const { data, error } = await sb.rpc('confirm_suggested_links', { unit, min_score: 0.5 }); setBusy(false); if (error) { toast('Not saved: ' + error.message); return; } await reload(['tracker_task_links']); toast(`${data} links confirmed (match 50% or more)`); };
   const refresh = async () => { setBusy(true); const { data, error } = await sb.rpc('suggest_tracker_links', { unit }); setBusy(false); if (error) { toast('Not saved: ' + error.message); return; } await reload(['tracker_task_links']); toast(`${data} tasks matched again`); };
   const set = (t: Row, patch: Row, msg: string) => save(async () => sb.from('tracker_task_links').update({ ...patch, linked_at: new Date().toISOString() }).eq('id', t.id), ['tracker_task_links'], msg);
-  const MN = ['January','February','March','April','May','June','July','August','September','October','November','December'];
-  const monthOf = (t: Row) => String(t.last_week || '').slice(0, 7);
-  const monthLabel = (m: string) => { const [y, mm] = m.split('-'); return `${MN[Number(mm) - 1] || m} ${y}`; };
-  const weekLabel = (w: string) => { const d = new Date(w + 'T00:00:00'); return isNaN(d.getTime()) ? w : `Week of ${d.getDate()} ${MN[d.getMonth()].slice(0, 3)}`; };
+  // grouped by Ethiopian month: key 'YYYY-MM' of the Ethiopian year and month
+  const monthOf = (t: Row) => { const w = String(t.last_week || ''); if (!/^\d{4}-\d{2}-\d{2}/.test(w)) return ''; const e = toEthDay(new Date(w.slice(0, 10) + 'T00:00:00Z')); return `${e.y}-${String(e.m).padStart(2, '0')}`; };
+  const monthLabel = (m: string) => { const [y, mm] = m.split('-'); return `${ET_MONTHS[Number(mm) - 1] || m} ${y}`; };
+  const weekLabel = (w: string) => { const s = etDate(w, { year: false }); return s ? `Week of ${s}` : w; };
   const months = [...new Set(tasks.map(monthOf).filter(Boolean))].sort().reverse();
   const weeks = [...new Set(tasks.filter(t => month === 'all' || monthOf(t) === month).map(t => String(t.last_week || '')).filter(Boolean))].sort().reverse();
   const list = tasks.filter(t => show === 'confirmed' ? t.state === 'confirmed' : show === 'none' ? t.state === 'no_match' || t.state === 'rejected' : !['confirmed', 'no_match', 'rejected'].includes(t.state)).filter(t => (month === 'all' || monthOf(t) === month) && (week === 'all' || String(t.last_week || '') === week)).sort((a, b) => String(b.last_week || '').localeCompare(String(a.last_week || '')) || String(a.tracker_ref).localeCompare(String(b.tracker_ref)));

@@ -7,12 +7,14 @@ import { uniqueKrs, weekStart, weekLabel, ymd, monthOf, MONTHS, krsOf, cutoffOf,
 import { Page, Seg, Pill, Empty, Modal, NumIn, Drawer, Bar, UnitPicker, StatePill } from '../lib/ui';
 import { KrDrawer } from './Goals';
 import { FileChips } from '../lib/files';
+import { etDate, etDateTime, gregTip } from '../lib/ethiopian';
+import { EtDateInput } from '../lib/EtDateInput';
 
 const ST = ['Not started', 'In progress', 'Done', 'Stuck'];
 const tone = (s: string) => (s === 'Done' || s === 'accepted' ? 'good' : s === 'Stuck' || s === 'returned' ? 'bad' : s === 'In progress' || s === 'done' ? 'warn' : 'none');
 const DSTATUS: Record<string, string> = { planned: 'Planned', done: 'Submitted — awaiting acceptance', accepted: 'Accepted', returned: 'Returned for rework', removed: 'Removed', transferred: 'Moved' };
 const LEADS = ['unit_head', 'planning_head', 'super_admin', 'group_strategy', 'executive'];
-const fmtD = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+const fmtD = (d: Date) => etDate(d.toISOString().slice(0, 10), { year: false });
 
 /** Positions a person looks after: their org unit and everything below it (the whole unit for unit heads and planners). */
 export function teamOf(db: DB, me: Row, all: boolean, unit?: string | null) {
@@ -30,7 +32,7 @@ function linkPath(db: DB, a: Row) {
 function Comments({ entity, id }: { entity: string; id: string }) {
   const { db, user } = useData(); const save = useSave(); const [t, setT] = useState(''); if (!db) return null;
   const list = db.comments.filter(c => c.entity_type === entity && c.entity_id === id).sort((a, b) => a.created_at.localeCompare(b.created_at));
-  return <div className="stack" style={{ gap: 6 }}>{list.map(c => <div key={c.id} className="lg"><small>{c.created_at.slice(0, 16).replace('T', ' ')} · {db.profiles.find(p => p.id === c.created_by)?.full_name || 'someone'}</small><div>{c.body}</div></div>)}
+  return <div className="stack" style={{ gap: 6 }}>{list.map(c => <div key={c.id} className="lg"><small><span title={gregTip(c.created_at)}>{etDateTime(c.created_at)}</span> · {db.profiles.find(p => p.id === c.created_by)?.full_name || 'someone'}</small><div>{c.body}</div></div>)}
     <div className="row"><input type="text" style={{ flex: 1 }} value={t} onChange={e => setT(e.target.value)} placeholder="Comment, ask, @mention by name" onKeyDown={async e => { if (e.key === 'Enter' && t.trim()) { if (await save(() => sb.from('comments').insert({ entity_type: entity, entity_id: id, body: t.trim(), created_by: user.id }), ['comments'])) setT(''); } }} /></div></div>;
 }
 
@@ -41,7 +43,7 @@ export function ActivityRow({ a, editable, onOpen }: { a: Row; editable: boolean
   return <div className={'act' + (a.status === 'Done' ? ' done' : '') + (a.status === 'Stuck' ? ' stuck' : '')}>
     <input type="checkbox" className="chk" aria-label="Done" disabled={!editable} checked={a.status === 'Done'} onChange={e => upd({ status: e.target.checked ? 'Done' : 'In progress', pct: e.target.checked ? 100 : Math.min(Number(a.pct) || 0, 90) })} />
     <div className="click" onClick={() => onOpen(a)}><div className="t">{a.top ? '★ ' : ''}{a.title}</div>
-      <div className="l">{d ? `↳ ${d.title}` : k ? `↳ ${k.title}` : a.unplanned ? 'Unplanned' : 'Not linked'}{a.blocker ? ` · ⚠ ${a.blocker}` : ''}{nc ? ` · 💬 ${nc}` : ''}{a.due_date ? ` · due ${a.due_date.slice(5)}` : ''}</div></div>
+      <div className="l">{d ? `↳ ${d.title}` : k ? `↳ ${k.title}` : a.unplanned ? 'Unplanned' : 'Not linked'}{a.blocker ? ` · ⚠ ${a.blocker}` : ''}{nc ? ` · 💬 ${nc}` : ''}{a.due_date ? ` · due ${etDate(a.due_date, { year: false })}` : ''}</div></div>
     {editable ? <select value={a.status} onChange={e => { const s = e.target.value; if (s === 'Stuck') onOpen({ ...a, _block: true }); else upd({ status: s, pct: s === 'Done' ? 100 : a.pct, blocker: s === 'Stuck' ? a.blocker : null }); }}>{ST.map(s => <option key={s}>{s}</option>)}</select> : <Pill tone={tone(a.status)}>{a.status}</Pill>}
     <div className="row" style={{ gap: 4 }}>{editable ? <><input type="range" min={0} max={100} step={10} value={Number(a.pct) || 0} aria-label="% done" onChange={e => upd({ pct: Number(e.target.value), status: Number(e.target.value) === 100 ? 'Done' : a.status === 'Not started' && Number(e.target.value) > 0 ? 'In progress' : a.status === 'Done' ? 'In progress' : a.status })} style={{ width: 70 }} /><span className="mini">{a.pct || 0}%</span></> : <Bar p={(Number(a.pct) || 0) / 100} />}</div>
     <span className="mini">{posName(db, a.owner_position_id).split(' ')[0]}</span>
@@ -65,7 +67,7 @@ export function ActivityDrawer({ a0, onClose, canEdit }: { a0: Row; onClose: () 
         <label className="f">Or key result<select value={a.key_result_id || ''} onChange={e => upd({ key_result_id: e.target.value || null, unplanned: !e.target.value && !a.deliverable_id })}><option value="">—</option>{krs.map(x => <option key={x.id} value={x.id}>{x.title.slice(0, 90)}</option>)}</select></label></div>}</div>
     {canEdit && <div className="g3"><label className="f">Status<select value={a.status} onChange={e => upd({ status: e.target.value, pct: e.target.value === 'Done' ? 100 : a.pct })}>{ST.map(s => <option key={s}>{s}</option>)}</select></label>
       <label className="f">% done<NumIn value={Number(a.pct)} onChange={v => upd({ pct: Math.max(0, Math.min(100, v || 0)) })} /></label>
-      <label className="f">Due<input type="text" placeholder="YYYY-MM-DD" defaultValue={a.due_date || ''} onBlur={e => upd({ due_date: e.target.value || null })} /></label></div>}
+      <label className="f">Due<EtDateInput value={a.due_date} onChange={v => upd({ due_date: v })} /></label></div>}
     <div className={'card stack' + (a.status === 'Stuck' || a0._block ? '' : '')} style={{ padding: 12, background: a.status === 'Stuck' || a0._block ? 'var(--bad-soft)' : undefined }}><h4>Blocker</h4>
       {canEdit ? <><label className="f">What is in the way<textarea rows={2} value={f.blocker || ''} onChange={e => setF({ ...f, blocker: e.target.value })} /></label>
         <label className="f">Help needed from<select value={f.help_from_unit || ''} onChange={e => setF({ ...f, help_from_unit: e.target.value || null })}><option value="">My own team</option>{db.org_units.filter(u => u.kind === 'unit').map(u => <option key={u.id} value={u.id}>{u.name}</option>)}</select></label>
@@ -198,7 +200,7 @@ export function CheckIns({ people, lead }: { people: Row[]; lead: boolean }) {
   return <div className="stack"><p className="note">Key results updated by check-in, oldest update first. {periodLabel(p)} progress is pace-adjusted: {pct(rows[0]?.s.expected)} of the quarter has passed.</p>
     {!rows.length ? <Empty>No key results to check in{lead ? ' for your team' : ''}. Key results measured from the plan or deliverables update themselves.</Empty> :
       <div className="tw"><table className="t"><thead><tr><th>Key result</th><th>Owner</th><th>Last check-in</th><th className="n">{periodLabel(p)} actual / target</th><th>Progress</th><th>Status</th><th /></tr></thead><tbody>
-        {rows.map(({ k, s, c }) => <tr key={k.id}><td>{k.title}<div className="mini">{byId(db.objectives, k.objective_id)?.text}</div></td><td>{posName(db, k.owner_position_id)}</td><td>{c ? `${c.created_at.slice(0, 10)} (${c.month ? MONTHS[c.month - 1] : 'Q' + c.quarter})` : <Pill tone="warn">never</Pill>}</td>
+        {rows.map(({ k, s, c }) => <tr key={k.id}><td>{k.title}<div className="mini">{byId(db.objectives, k.objective_id)?.text}</div></td><td>{posName(db, k.owner_position_id)}</td><td>{c ? `${etDate(c.created_at)} (${c.month ? MONTHS[c.month - 1] : 'Q' + c.quarter})` : <Pill tone="warn">never</Pill>}</td>
           <td className="n">{s.actual ?? '—'} / {s.target != null ? Math.round(s.target * 100) / 100 : '—'} {k.uom}</td><td><Bar p={s.progress} /></td><td><StatePill s={s} /></td><td><button className="btn sm pri" onClick={() => setKr(k.id)}>Check in</button></td></tr>)}
       </tbody></table></div>}
     {kr && <KrDrawer id={kr} onClose={() => setKr(null)} />}
@@ -254,7 +256,7 @@ export default function Work() {
   const nStuck = db.activities.filter(a => a.status === 'Stuck' && (team.some(p => p.id === a.owner_position_id))).length;
   return <Page title="Work" desc="Weekly activities, monthly deliverables and check-ins — the plan turned into daily work." help={<>
     <h3>How work connects to the plan</h3><p>Strategic goal → objective → key result → <b>deliverable</b> (a concrete output due in a month) → <b>activities</b> (what you do this week). Linking an activity to a deliverable or key result is what makes your week count toward the plan; unlinked work is shown as unplanned.</p>
-    <h3>Week</h3><ul><li>Weeks run Saturday to Friday and are numbered from 1 in each month. Update before the <b>Saturday 2:00 PM</b> cut-off.</li><li>Tick an activity when done, set % done with the slider, star up to three top priorities, carry over last week's unfinished work in one click.</li><li>Mark an activity <b>stuck</b> with what is in the way and which unit you need help from — it shows on the Blockers tab for your manager and that unit.</li><li>End the week with a short summary (wins, blockers, asks) and submit it; your manager replies with feedback and a rating.</li></ul>
+    <h3>Week</h3><ul><li>Weeks run Saturday to Friday and are numbered from 1 in each month. Update before the <b>{cutoffLabel()}</b> cut-off.</li><li>Tick an activity when done, set % done with the slider, star up to three top priorities, carry over last week's unfinished work in one click.</li><li>Mark an activity <b>stuck</b> with what is in the way and which unit you need help from — it shows on the Blockers tab for your manager and that unit.</li><li>End the week with a short summary (wins, blockers, asks) and submit it; your manager replies with feedback and a rating.</li></ul>
     <h3>Month</h3><p>Deliverables move from Planned → Submitted (with evidence) → Accepted (with a quality rating) or Returned. Accepted deliverables feed key results measured from deliverables and your personal score.</p>
     <h3>Team</h3><p>Who planned their week, how much is done, who updated before the cut-off, stuck items and summaries — click a person to see their week and give feedback.</p></>}>
     <div className="cmdbar">{tab !== 'week' && lead && tab !== 'team' && <Seg value={scope} options={[['me', 'Mine'], ['team', 'My team']]} onChange={setScope} />}
