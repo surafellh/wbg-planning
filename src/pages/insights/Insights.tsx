@@ -1,7 +1,7 @@
 /* INSIGHTS WINDOW — the full picture for leaders: overview, alignment / cascade, who is doing what. */
 import { useState } from 'react';
 import { useData, useTerms, byId, posName, visiblePositionIds, type DB, type Row } from '../../lib/data';
-import { objScore, objState, krsOf, krState, orgScore, subtreeIds, periodLabel, periodMonths, pct, curMonth, MONTHS, weekStart, ymd, delivScore, avg, personResult, type Period } from '../../lib/calc';
+import { liveObj, objScore, objState, krsOf, krState, orgScore, subtreeIds, periodLabel, periodMonths, pct, curMonth, MONTHS, weekStart, ymd, delivScore, avg, personResult, type Period } from '../../lib/calc';
 import { Page, Cmd, UnitPicker, Ring, Bar, Pill, PeriodPicker, usePeriod, Drawer, StatePill, Seg, StatusStack, Empty , ViewTabs } from '../../lib/ui';
 import { unitGoalsTree, goalScore, pillarScore, statusCounts, unitKrs, KrDrawer } from '../Goals';
 import { GroupBoard, Operational, Financial } from '../Home';
@@ -98,3 +98,34 @@ export function WhoDoesWhat() {
   </Page>;
 }
 export type { DB };
+
+
+/* ---------- All units cascade: every unit's goals under each Group goal, down to the objectives, in one place ---------- */
+export function AllUnitsCascade() {
+  const { db, unit, can } = useData(); const { t } = useTerms(); const [p, setP] = usePeriod(); const [u, setU] = useState(''); const [q, setQ] = useState(''); const [pick, setPick] = useState<Row | null>(null); const [open, setOpen] = useState<Set<string>>(new Set());
+  if (!db) return null;
+  const grp = can('seeGroup'); const mine = grp ? null : unit;
+  const show = (o: Row) => o.level !== 'individual' && liveObj(o);
+  const unitsAll = db.org_units.filter(x => x.kind === 'unit' && (grp || x.id === mine)).sort((a, b) => a.name.localeCompare(b.name));
+  const ql = q.trim().toLowerCase();
+  const topOf = (g: Row) => db.objectives.filter(o => o.unit_goal_id === g.id && show(o) && !o.parent_objective_id);
+  const match = (g: Row, un: string) => !ql || String(g.name).toLowerCase().includes(ql) || un.toLowerCase().includes(ql) || topOf(g).some(o => String(o.text).toLowerCase().includes(ql));
+  const ugOf = (gid: string | null) => db.unit_goals.filter(g => (gid ? g.group_goal_id === gid : !g.group_goal_id) && unitsAll.some(x => x.id === g.unit_id) && (!u || g.unit_id === u));
+  const tog = (id: string) => setOpen(x => { const n = new Set(x); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const UnitGoal = ({ g }: { g: Row }) => { const un = byId(db.org_units, g.unit_id)?.name || 'Unit'; const os = topOf(g); const o1 = open.has(g.id);
+    return <div className="tgoal" style={{ marginLeft: 18 }}><div className="tgoalh click" role="button" tabIndex={0} onClick={() => tog(g.id)} onKeyDown={e => { if (e.key === 'Enter') tog(g.id); }}><Ring p={goalScore(db, g.id, p)} size={26} /><span className="lvlb unit">{un}</span><span>{g.code ? g.code + ' ' : ''}{g.name}</span><small>{os.length} {t('objective', os.length !== 1).toLowerCase()}</small><span className="sp" /><span className="mini">{o1 ? '−' : '+'}</span></div>
+      {o1 && (os.length ? os.map(o => <ObjNode key={o.id} o={o} p={p} depth={0} show={show} onPick={setPick} />) : <p className="note" style={{ marginLeft: 36 }}>No objectives under this goal yet.</p>)}</div>; };
+  const pillars = db.group_pillars.slice().sort((a, b) => a.sort - b.sort);
+  const loose = ugOf(null).filter(g => match(g, byId(db.org_units, g.unit_id)?.name || ''));
+  return <Page title="All units cascade" desc={`Every unit's goals and objectives under each Group goal, in one place. Click a unit goal to open its objectives.`} help={<><p>Pillar → Group goal → each unit's goal (with the unit named) → that unit's objectives, department and division objectives below. Personal objectives are not shown. Use the unit picker to look at one unit, or search for a unit, goal or objective.</p><p>{grp ? 'You see every unit.' : 'You see your own unit; Group Strategy and top management see all units.'}</p></>}>
+    <Cmd right={<>{grp && <select value={u} onChange={e => setU(e.target.value)}><option value="">All units</option>{unitsAll.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}<input type="text" placeholder="Find a unit, goal or objective" value={q} onChange={e => setQ(e.target.value)} /><button className="btn sm" onClick={() => setOpen(new Set(db.unit_goals.map(g => g.id)))}>Open all</button><button className="btn sm" onClick={() => setOpen(new Set())}>Close all</button><PeriodPicker value={p} onChange={setP} /></>} />
+    {pillars.map(pil => { const goals = db.group_goals.filter(g => g.pillar_id === pil.id).sort((a, b) => String(a.code || '').localeCompare(String(b.code || ''), undefined, { numeric: true }));
+      return <section key={pil.id} className="tpil"><div className="tpilh"><b>{pil.code ? pil.code + ' · ' : ''}{pil.name}</b></div>
+        {goals.map(gg => { const ugs = ugOf(gg.id).filter(g => match(g, byId(db.org_units, g.unit_id)?.name || '')).sort((a, b) => String(byId(db.org_units, a.unit_id)?.name).localeCompare(String(byId(db.org_units, b.unit_id)?.name)));
+          if ((u || ql) && !ugs.length) return null;
+          return <div key={gg.id} className="tgoal"><div className="tgoalh"><span><b>{gg.code}</b> {gg.name}</span><small>{ugs.length} unit goal{ugs.length === 1 ? '' : 's'}</small></div>
+            {ugs.map(g => <UnitGoal key={g.id} g={g} />)}{!ugs.length && <p className="note" style={{ marginLeft: 18 }}>No unit has taken this goal on yet.</p>}</div>; })}</section>; })}
+    {loose.length > 0 && <section className="tpil"><div className="tpilh warn"><b>Unit goals not linked to a Group goal · {loose.length}</b></div>{loose.sort((a, b) => String(byId(db.org_units, a.unit_id)?.name).localeCompare(String(byId(db.org_units, b.unit_id)?.name))).map(g => <UnitGoal key={g.id} g={g} />)}</section>}
+    {pick && <ObjDrawer o={pick} p={p} onClose={() => setPick(null)} />}
+  </Page>;
+}

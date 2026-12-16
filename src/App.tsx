@@ -38,6 +38,7 @@ const Backup = lazy(() => import('./pages/studio/More').then(m => ({ default: m.
 const ErpReplan = lazy(() => import('./pages/studio/More').then(m => ({ default: m.ErpReplan })));
 const Overview = lazy(() => import('./pages/insights/Insights').then(m => ({ default: m.Overview })));
 const Alignment = lazy(() => import('./pages/insights/Insights').then(m => ({ default: m.Alignment })));
+const AllUnitsCascade = lazy(() => import('./pages/insights/Insights').then(m => ({ default: m.AllUnitsCascade })));
 const WhoDoesWhat = lazy(() => import('./pages/insights/Insights').then(m => ({ default: m.WhoDoesWhat })));
 const Monitor = lazy(() => import('./pages/studio/Studio').then(m => ({ default: m.Monitor })));
 const StrategyBuilder = lazy(() => import('./pages/studio/Studio').then(m => ({ default: m.StrategyBuilder })));
@@ -83,7 +84,7 @@ function useNavItems(win: Win): { label?: string; fold?: boolean; items: Item[] 
       return [{ items }];
     }
     if (win === 'insights' && !W.fullInsights) return [{ items: [{ to: '/insights/me', label: 'My insights', icon: I.overview }, { to: '/insights/plan', label: 'Strategic plan', icon: I.strategy }] }];
-    if (win === 'insights') return [{ items: [{ to: '/insights/me', label: 'My insights', icon: I.me }, { to: '/insights/plan', label: 'Strategic plan', icon: I.strategy }, { to: '/insights/overview', label: 'Overview', icon: I.overview }, { to: '/insights/map', label: 'Strategy map', icon: I.goals }, { to: '/insights/kr-followup', label: 'Key result follow-up', icon: I.deliv }] },
+    if (win === 'insights') return [{ items: [{ to: '/insights/me', label: 'My insights', icon: I.me }, { to: '/insights/plan', label: 'Strategic plan', icon: I.strategy }, { to: '/insights/overview', label: 'Overview', icon: I.overview }, { to: '/insights/map', label: 'Strategy map', icon: I.goals }, { to: '/insights/all-cascade', label: 'All units cascade', icon: I.align }, { to: '/insights/kr-followup', label: 'Key result follow-up', icon: I.deliv }] },
       { label: 'Performance', items: [{ to: '/insights/performance', label: 'Organisation', icon: I.perf }, { to: '/insights/people', label: 'People', icon: I.me }, ...(moduleOn(db, 'projects') ? [{ to: '/insights/projects', label: 'Projects', icon: I.plan }] : [])] },
       { label: 'Reports', items: [{ to: '/insights/reports', label: 'Reports', icon: I.reports }, ...(can('seeGroup') ? [{ to: '/insights/group', label: 'Group view', icon: I.strategy }] : [])] }];
     const f = (xs: (Item & { k: string })[]) => xs.filter(x => W.item(x.k) && !(role === 'employee' && ['/studio/load-unit', '/studio/tracker-links'].includes(x.to)));
@@ -181,6 +182,7 @@ function Shell() {
         <Route path="/insights/overview" element={ok(W.fullInsights, <Overview />)} />
         <Route path="/insights/strategy" element={<Navigate to="/insights/plan" replace />} />
         <Route path="/insights/map" element={ok(W.fullInsights, <GoalsMap />)} />
+        <Route path="/insights/all-cascade" element={ok(W.fullInsights, <AllUnitsCascade />)} />
         <Route path="/insights/alignment" element={ok(W.fullInsights, <Alignment />)} />
         <Route path="/insights/kr-followup" element={ok(W.fullInsights, <KrFollowUp />)} />
         <Route path="/insights/people-work" element={ok(W.fullInsights, <WhoDoesWhat />)} />
