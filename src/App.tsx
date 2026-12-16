@@ -1,5 +1,5 @@
 import { Suspense, lazy, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { HappyPopup, SportBanner } from './lib/sport';
+import { HappyPopup, JokeToast, SportBanner } from './lib/sport';
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { sb, SPACE, setSpace } from './lib/supabase';
 import { DataProvider, ROLE_NAME, useData, useTerms, useWindows, moduleOn, canEnterActuals } from './lib/data';
@@ -153,6 +153,7 @@ function Shell() {
       {SPACE === 'demo' && <div className="banner warn" style={{ margin: '12px 28px 0' }}><b>Demo</b> — a practice copy to explain how the system works. Anything you enter here is not real and is kept apart from Live. <button className="btn sm" onClick={() => setSpace('live')}>Go to Live</button></div>}
       <SportBanner />
       {!viewAs && <HappyPopup />}
+      {!viewAs && <JokeToast />}
       {viewAs && <div className="banner" style={{ margin: '12px 28px 0' }}>Previewing as <b>{me.holder_name || me.title}</b> ({ROLE_NAME[role]}). <button className="btn sm" onClick={() => setViewAs(null)}>Back to myself</button></div>}
       <Suspense fallback={<p className="note" style={{ padding: 28 }}>Loading…</p>}><Routes>
         <Route path="/" element={<Navigate to="/today" replace />} />
