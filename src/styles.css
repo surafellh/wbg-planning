@@ -157,6 +157,12 @@ table.t td.first,table.t th.first{position:sticky;left:0;background:inherit;z-in
 .pilgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:12px}
 .pilcard{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:6px}
 .pilcard .ph{display:flex;gap:10px;align-items:center}.pilcard .ph b{flex:1}
+.pilgrid.wide{grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr))}.pilcard{min-width:0}.pilcard .lg{min-width:0}
+.ugl{margin:6px 0 4px 4px;display:flex;flex-direction:column;gap:6px;border-left:2px solid var(--line);padding-left:10px;min-width:0}
+.ugi{display:flex;flex-direction:column;gap:2px;min-width:0;font-size:13px;line-height:1.35}
+.ugu{align-self:flex-start;font-size:10.5px;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);background:var(--sunk);border-radius:6px;padding:1px 7px;max-width:100%}
+.ugt{overflow-wrap:anywhere;word-break:normal}
+.ugi .ugt b{color:var(--muted);font-weight:600;margin-right:2px}
 .act{display:grid;grid-template-columns:22px 1fr 150px 120px 90px auto;gap:8px;align-items:center;padding:7px 8px;border-top:1px solid var(--line)}
 .act:first-child{border-top:0}.act .t{font-weight:600}.act .l{font-size:12px;color:var(--muted)}
 .act.done .t{text-decoration:line-through;color:var(--muted)}.act.stuck{background:var(--bad-soft)}
@@ -511,3 +517,4 @@ body:has(.savebar) .help-fab{bottom:calc(84px + env(safe-area-inset-bottom,0px))
 .hp-btns{display:flex;gap:6px}
 .help-panel.min{top:auto;bottom:18px;right:18px;width:min(300px,calc(100vw - 24px));border:1px solid var(--line2);border-radius:14px;overflow:hidden}
 .help-panel.min .hp-head{cursor:pointer}
+.tgoalh{flex-wrap:wrap;row-gap:4px}.tgoalh>span:not(.sp):not(.lvlb):not(.mini){flex:1 1 220px;min-width:0;overflow-wrap:anywhere}.tgoalh .lvlb.unit{max-width:100%}
