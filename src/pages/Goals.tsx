@@ -3,8 +3,9 @@ import { Link } from 'react-router-dom';
 import { Targets } from './work/Plan';
 import { useData, useSave, byId, posName, managerOf, isVacant, visiblePositionIds, type DB, type Row } from '../lib/data';
 import { sb } from '../lib/supabase';
-import { personalOnly, ontimeCount, krActivities, activityIn, krSources, krState, objScore, objState, krsOf, childObjectives, fmt, pct, MONTHS, periodLabel, periodMonths, krTarget, krActual, monthlyValues, curMonth, qOfMonth, AGG_NAME, DIR_NAME, currentPeriod, orgScore, avg, weighted, dueWeighted, subtreeIds, unitOfObjective, krDrivers, ownShare, liveObj, type Period } from '../lib/calc';
+import { personalOnly, ontimeCount, krActivities, activityIn, krSources, krState, objScore, objState, krsOf, childObjectives, fmt, pct, MONTHS, periodLabel, periodMonths, krTarget, krActual, monthlyValues, curMonth, qOfMonth, AGG_NAME, DIR_NAME, currentPeriod, orgScore, avg, weighted, dueWeighted, subtreeIds, unitOfObjective, krDrivers, ownShare, liveObj, type Period, weekLabel } from '../lib/calc';
 import { Page, Cmd, Ring, Bar, Pill, Drawer, Empty, Seg, PeriodPicker, usePeriod, StatusStack, Modal, StatePill, OrgFilter, NumIn, ViewTabs, WeightSplit, splitColor, MoreMenu } from '../lib/ui';
+import { etDate, etDateTime, gregTip } from '../lib/ethiopian';
 
 export const MEASURE: Record<string, [string, string]> = { plan: ['₿', 'From the annual plan'], deliverables: ['✓', 'From deliverables'], children: ['↳', 'From the objectives below'], activities: ['▦', 'From the operating-plan activities'], rollup: ['Σ', "Combined from the team's key results"], manual: ['✎', 'Checked in with evidence'] };
 const LVL: Record<string, string> = { unit: 'Unit', department: 'Department', division: 'Division' };
@@ -144,11 +145,11 @@ export function KrDriversBlock({ k }: { k: Row }) {
   const { db } = useData(); const [open, setOpen] = useState<string | null>(null); if (!db) return null;
   const dr = krDrivers(db, k.id);
   if (!dr.dels.length && !dr.acts.length) return <div className="card"><h3>What drives this key result</h3><p className="note">No deliverables or weekly activities are linked yet. Heads link them in Work → Plan → Deliverables.</p></div>;
-  return <div className="card stack"><div className="row"><h3 style={{ flex: 1 }}>What drives this key result</h3><span className="mini">{dr.dels.length} deliverables · {dr.acts.length} weekly tasks · {dr.done} done{dr.stuck ? ` · ${dr.stuck} blocked/delayed` : ''}{dr.lastUpdate ? ` · last update ${String(dr.lastUpdate).slice(0, 10)}` : ''}</span></div>
+  return <div className="card stack"><div className="row"><h3 style={{ flex: 1 }}>What drives this key result</h3><span className="mini">{dr.dels.length} deliverables · {dr.acts.length} weekly tasks · {dr.done} done{dr.stuck ? ` · ${dr.stuck} blocked/delayed` : ''}{dr.lastUpdate ? ` · last update ${etDate(dr.lastUpdate)}` : ''}</span></div>
     <div className="row" style={{ gap: 8 }}><span className="mini">Work done</span><Bar p={dr.completion} /><span className="mini">{pct(dr.completion)}</span></div>
     {dr.dels.map(d => { const acts = dr.acts.filter(a => a.deliverable_id === d.id); const dn = acts.filter(a => a.status === 'Done').length;
       return <div key={d.id} className="drv"><div className="row click" onClick={() => setOpen(open === d.id ? null : d.id)}><span style={{ flex: 1 }}><b>{open === d.id ? '▾' : '▸'} {d.title}</b><div className="mini">{MONTHS[d.month - 1]} · {posName(db, d.owner_position_id)} · {acts.length ? `${dn}/${acts.length} tasks done` : 'no weekly tasks yet'}</div></span><Pill tone={d.status === 'accepted' ? 'good' : d.status === 'done' ? 'warn' : d.status === 'returned' ? 'bad' : 'none'}>{d.status}</Pill></div>
-        {open === d.id && <div className="drvacts">{acts.sort((a, b) => b.week_start.localeCompare(a.week_start)).map(a => <div key={a.id} className="krline"><span style={{ flex: 1 }}>{a.code ? <span className="mini">{a.code} · </span> : null}{a.title}<div className="mini">{posName(db, a.owner_position_id)} · last in {a.week_start}{a.carried_count ? ` · carried ${a.carried_count} wk` : ''}{a.blocker ? ` · ${a.blocker}` : ''}</div></span><Pill tone={a.status === 'Done' ? 'good' : a.status === 'Stuck' ? 'bad' : a.status === 'Delayed' ? 'warn' : 'none'}>{a.status === 'Stuck' ? 'Blocked' : a.status}</Pill><span className="mini">{a.pct ?? 0}%</span></div>)}</div>}</div>; })}
+        {open === d.id && <div className="drvacts">{acts.sort((a, b) => b.week_start.localeCompare(a.week_start)).map(a => <div key={a.id} className="krline"><span style={{ flex: 1 }}>{a.code ? <span className="mini">{a.code} · </span> : null}{a.title}<div className="mini">{posName(db, a.owner_position_id)} · last in {weekLabel(new Date(a.week_start + 'T00:00:00Z'))}{a.carried_count ? ` · carried ${a.carried_count} wk` : ''}{a.blocker ? ` · ${a.blocker}` : ''}</div></span><Pill tone={a.status === 'Done' ? 'good' : a.status === 'Stuck' ? 'bad' : a.status === 'Delayed' ? 'warn' : 'none'}>{a.status === 'Stuck' ? 'Blocked' : a.status}</Pill><span className="mini">{a.pct ?? 0}%</span></div>)}</div>}</div>; })}
   </div>;
 }
 
@@ -200,10 +201,10 @@ export function KrDrawer({ id, onClose, p: p0 }: { id: string; onClose: () => vo
         const ok = await save(() => sb.from('check_ins').insert({ kr_id: id, month: m, quarter: qOfMonth(m), value: Number(v), confidence: conf, note: note.trim() || null, evidence_url: ev.trim() || null, created_by: user.id }), ['check_ins'], 'Check-in saved');
         if (ok) { await sb.from('key_results').update({ confidence: conf }).eq('id', id); setV(''); setNote(''); setEv(''); }
       }}>Save check-in</button></div></div>}
-    <div><h4>Check-ins</h4>{hist.length ? hist.map(c => <div className="lg" key={c.id}><small>{c.created_at.slice(0, 10)} · {c.month ? MONTHS[c.month - 1] : 'Q' + c.quarter} · confidence {c.confidence}</small><div><b>{fmt(Number(c.value), 1)}</b> {k.uom}{c.note ? ' — ' + c.note : ''}{c.evidence_url && <> · <a href={c.evidence_url} target="_blank" rel="noreferrer">evidence</a></>}</div></div>) : <p className="note">{k.measure === 'manual' ? 'No check-ins yet.' : 'This key result updates itself.'}</p>}</div>
+    <div><h4>Check-ins</h4>{hist.length ? hist.map(c => <div className="lg" key={c.id}><small>{etDate(c.created_at)} · {c.month ? MONTHS[c.month - 1] : 'Q' + c.quarter} · confidence {c.confidence}</small><div><b>{fmt(Number(c.value), 1)}</b> {k.uom}{c.note ? ' — ' + c.note : ''}{c.evidence_url && <> · <a href={c.evidence_url} target="_blank" rel="noreferrer">evidence</a></>}</div></div>) : <p className="note">{k.measure === 'manual' ? 'No check-ins yet.' : 'This key result updates itself.'}</p>}</div>
     <div><h4>Comments</h4>
       <div className="row"><textarea rows={2} value={cm} onChange={e => setCm(e.target.value)} placeholder="Ask, update or decide" /><button className="btn sm pri" disabled={!cm.trim()} onClick={async () => { if (await save(() => sb.from('comments').insert({ entity_type: 'kr', entity_id: id, body: cm.trim(), created_by: user.id }), ['comments'])) setCm(''); }}>Post</button></div>
-      {comments.map(c => <div className="lg" key={c.id}><small>{c.created_at.slice(0, 16).replace('T', ' ')} · {db.profiles.find(pp => pp.id === c.created_by)?.full_name || 'someone'}</small><div>{c.body}</div></div>)}</div>
+      {comments.map(c => <div className="lg" key={c.id}><small><span title={gregTip(c.created_at)}>{etDateTime(c.created_at)}</span> · {db.profiles.find(pp => pp.id === c.created_by)?.full_name || 'someone'}</small><div>{c.body}</div></div>)}</div>
     {can('editOKR') && <Link to="/studio/okr" onClick={onClose}>Edit in OKR plan →</Link>}
   </Drawer>;
 }
@@ -425,7 +426,7 @@ export function KrFollowUp() {
     {!rows.length ? <Empty>No key results match.</Empty> : <div className="tw"><table className="t"><thead><tr><th>Key result</th><th>Organisation</th><th>Status · {periodLabel(p)}</th><th className="n" data-tip="Deliverables linked: accepted / total">Deliverables</th><th className="n" data-tip="Weekly tasks linked (latest week of each): done / total">Weekly tasks</th><th data-tip="Average % complete of the linked weekly tasks">Work done</th><th className="n">Blocked</th><th>Last update</th></tr></thead><tbody>
       {rows.map(({ k, o, s, d }) => <tr key={k.id} className="click" onClick={() => setKr(k.id)}><td>{k.title}<div className="mini">{o.text}</div></td><td className="mini">{byId(db.org_units, o.org_unit_id)?.name}</td><td><StatePill s={s} /></td>
         <td className="n">{d.dels.length ? `${d.dels.filter(x => x.status === 'accepted').length}/${d.dels.length}` : '—'}</td><td className="n">{d.acts.length ? `${d.done}/${d.acts.length}` : '—'}</td><td>{d.acts.length ? <><Bar p={d.completion} /> {pct(d.completion)}</> : <span className="mini">no work linked</span>}</td>
-        <td className={'n' + (d.stuck ? ' neg' : '')}>{d.stuck || ''}</td><td className="mini">{d.lastUpdate ? String(d.lastUpdate).slice(0, 10) : ''}</td></tr>)}
+        <td className={'n' + (d.stuck ? ' neg' : '')}>{d.stuck || ''}</td><td className="mini">{d.lastUpdate ? etDate(d.lastUpdate) : ''}</td></tr>)}
     </tbody></table></div>}
     {kr && <KrDrawer id={kr} p={p} onClose={() => setKr(null)} />}
   </Page>;

@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { useData, useSave, byId, type DB, type Row } from '../lib/data';
 import { sb } from '../lib/supabase';
-import { krsOf, childObjectives, sum, fmt, pct, linesOf, MONTHS, AGG_NAME, DIR_NAME, subtreeIds, ownShare, objScore, liveObj, type Period } from '../lib/calc';
+import { krsOf, childObjectives, sum, fmt, pct, linesOf, MONTHS, AGG_NAME, DIR_NAME, subtreeIds, ownShare, objScore, liveObj, type Period, FY } from '../lib/calc';
 import { TransferModal } from './studio/Transfer';
 import { Page, Cmd, Modal, Pill, Empty, NumIn, Seg, PeriodPicker, usePeriod, OrgFilter, MoreMenu, WeightSplit } from '../lib/ui';
 import { Link } from 'react-router-dom';
 import { unitGoalsTree, topObjectives, unlinked, ObjCard, KrDrawer, ensureUnitGoal, isFunctionUnit, groupGoalsOf, WeightChip } from './Goals';
 import { GoalModal } from './studio/Studio';
+import { fyLabel } from '../lib/ethiopian';
 
 export function orgOptions(db: DB, unit: string) {
   const out: { id: string; label: string; kind: string }[] = [];
@@ -232,7 +233,7 @@ export default function OkrPlan() {
     <p>Pills warn when weights do not add up to 100%. Click a key result to see its detail; use Edit on it there via its objective.</p>
     <p>Objectives brought over from the ERP keep their ERP status; review and link the ones listed under "Not linked to a goal yet".</p></>}>
     <Cmd right={<>{isDeptHead && !line && <Seg value={simple} options={[['mine', 'Above me and mine'], ['all', 'Whole unit']]} onChange={setSimple} />}{!headMode && <OrgFilter value={org} onChange={setOrg} />}<PeriodPicker value={p} onChange={setP} />{!headMode && <Link className="btn" to="/goals/new">Guided new objective</Link>}<button className="btn pri" onClick={() => headMode ? newUnder(null) : setOm({ unit_id: unit, org_unit_id: unitOrg, unit_goal_id: '', owner_position_id: null })}>+ Objective</button></>} />
-    <StatusBar unit={unit} kind="okr" label="OKR plan 2026/27" />
+    <StatusBar unit={unit} kind="okr" label={`OKR plan ${fyLabel(FY)}`} />
     {issues.length > 0 && <div className="banner warn">{issues.length} objective{issues.length > 1 ? 's have' : ' has'} weights that do not add up to 100%.</div>}
     {!headMode && !tree.length && isFunctionUnit(db, unit) && <Empty>{byId(db.org_units, unit)?.name} is a corporate function: its objectives link straight to the Group goals. Use <b>+ Objective</b> and pick the Group goal it delivers.</Empty>}
     {!headMode && !tree.length && !isFunctionUnit(db, unit) && <Empty>No strategic goals for this unit yet. Add the Group goals this unit serves — each objective then delivers one of them. <button className="btn sm pri" onClick={() => setGm({})}>+ Strategic goal</button></Empty>}

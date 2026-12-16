@@ -1,10 +1,11 @@
 import { useState, type ReactNode } from 'react';
 import { useData, useSave, byId, type Row } from '../lib/data';
 import { sb } from '../lib/supabase';
-import { needLines, lineActual, NEED_SECS, PAY_PATTERN, money, sum, lineVals, linesOf, currentQ, MONTHS, monthStart, ymd, qMonths, actualBy, type NeedGroup, type NeedLine } from '../lib/calc';
+import { needLines, lineActual, NEED_SECS, PAY_PATTERN, money, sum, lineVals, linesOf, currentQ, MONTHS, monthStart, ymd, qMonths, actualBy, type NeedGroup, type NeedLine, cutoffLabel, FY } from '../lib/calc';
 import { Page, Cmd, Seg, NumIn, Pill, Empty, Modal } from '../lib/ui';
 import { openRescope } from './AnnualPlan';
 import { planStatus } from './OkrPlan';
+import { etDate, gregTip, fyLabel } from '../lib/ethiopian';
 
 const SECN: Record<string, string> = { rev: 'Revenue', cos: 'Cost of sales', opex: 'Operating expenses', capex: 'Capital spending', proj: 'Projects' };
 
@@ -13,19 +14,19 @@ export function PlanCalendar() {
   const fy = '2026/27';
   const steps: [string, string, string, string][] = [
     ['Strategy refresh', 'May', 'Group Strategy', 'Group and unit goals confirmed for the coming year.'],
-    ['OKR plan', 'May – June', 'Unit head, planning head', 'Objectives from goals, key results, cascade and weights. Submitted to Group Strategy.'],
-    ['Annual plan', 'May – June', 'Planning head, Finance', 'Revenue (quantity × price, or projects), cost of sales, opex, capex, cash flow. Group Strategy first, then top management give final approval.'],
+    ['OKR plan', 'Ginbot – Sene', 'Unit head, planning head', 'Objectives from goals, key results, cascade and weights. Submitted to Group Strategy.'],
+    ['Annual plan', 'Ginbot – Sene', 'Planning head, Finance', 'Revenue (quantity × price, or projects), cost of sales, opex, capex, cash flow. Group Strategy first, then top management give final approval.'],
     ['Quarter plan', 'Last 2 weeks of each quarter', 'Unit and department heads', 'Quarter targets, deliverables by month, scorecards agreed.'],
     ['Month plan & close', 'Close on day 9', 'Department heads, Finance', 'Deliverables accepted, actuals entered, month closed.'],
-    ['Week plan', 'Cut-off Saturday 2:00 PM', 'Everyone', 'Activities for the week (Saturday – Friday), updated before the cut-off.'],
+    ['Week plan', `Cut-off ${cutoffLabel()}`, 'Everyone', 'Activities for the week (Saturday – Friday), updated before the cut-off.'],
     ['Quarterly review & rescope', 'After each quarter', 'Group Strategy', 'Review results, rescope or replan where needed.'],
   ];
   const st = (k: string) => planStatus(db, unit, k)?.status || 'Draft';
-  return <Page title="Planning calendar" desc="When each plan is made, by whom, and where it stands." help={<p>The fiscal year starts on 8 July (Hamle 1). Months carry Gregorian names but start on the Ethiopian month; weeks run Saturday to Friday and are numbered from 1 in each month. The weekly update cut-off is Saturday 2:00 PM and the month closes on day 9 of the next month.</p>}>
+  return <Page title="Planning calendar" desc="When each plan is made, by whom, and where it stands." help={<p>The fiscal year runs Hamle 1 to Sene 30 in the Ethiopian calendar (this year: {fyLabel(FY)}); Pagume counts with Nehase. Weeks run Saturday to Friday and are numbered from 1 in each month. The weekly update cut-off is {cutoffLabel()} (Ethiopian time) and the month closes on day 9 of the next month.</p>}>
     <Cmd />
     <div className="g3" style={{ marginBottom: 14 }}>
-      <div className="tile"><div className="tv">{st('okr')}</div><div className="tl">OKR plan 2026/27</div></div>
-      <div className="tile"><div className="tv">{st('annual')}</div><div className="tl">Annual plan 2026/27</div></div>
+      <div className="tile"><div className="tv">{st('okr')}</div><div className="tl">OKR plan {fyLabel(FY)}</div></div>
+      <div className="tile"><div className="tv">{st('annual')}</div><div className="tl">Annual plan {fyLabel(FY)}</div></div>
       <div className="tile"><div className="tv">Q{currentQ(db)}</div><div className="tl">Current quarter</div></div>
     </div>
     <div className="tw"><table className="t"><thead><tr><th>Step</th><th>When</th><th>Who</th><th>What</th></tr></thead><tbody>{steps.map(s => <tr key={s[0]}><td><b>{s[0]}</b></td><td>{s[1]}</td><td>{s[2]}</td><td>{s[3]}</td></tr>)}</tbody></table></div>
@@ -133,7 +134,7 @@ export function Rescope() {
     <div className="g4" style={{ marginBottom: 14 }}>{(['rev', 'cos', 'opex', 'capex'] as const).map(s => { const d = diff(s); return <div key={s} className="tile"><div className="tv">{money(d.cur)}</div><div className="tl">{SECN[s]} — plan in force</div><div className="ts">baseline {money(d.base)} · change {money(d.cur - d.base)}</div></div>; })}</div>
     <h2 style={{ margin: '6px 0 8px' }}>History</h2>
     {!rs.length ? <Empty>No rescopes yet. The plan in force equals the approved baseline.</Empty> : <div className="tw"><table className="t"><thead><tr><th>Date</th><th>Kind</th><th>Why</th><th>Status</th><th>Changes</th><th /></tr></thead><tbody>
-      {rs.map(r => <tr key={r.id}><td>{r.at.slice(0, 10)}</td><td>{r.kind === 'replan' ? 'Replan' : 'Rescope'}</td><td>{r.trigger}{r.note && <div className="note">{r.note}</div>}</td><td><Pill tone={r.status === 'Approved' ? 'good' : r.status === 'Returned' ? 'bad' : 'info'}>{r.status}</Pill></td>
+      {rs.map(r => <tr key={r.id}><td title={gregTip(r.at)}>{etDate(r.at)}</td><td>{r.kind === 'replan' ? 'Replan' : 'Rescope'}</td><td>{r.trigger}{r.note && <div className="note">{r.note}</div>}</td><td><Pill tone={r.status === 'Approved' ? 'good' : r.status === 'Returned' ? 'bad' : 'info'}>{r.status}</Pill></td>
         <td>{(r.changes || []).slice(0, 6).map((c: Row) => <div key={c.id} className="note">{c.name}: {money(c.before)} → {money(c.after)}</div>)}{(r.changes || []).length > 6 && <div className="note">+{r.changes.length - 6} more</div>}</td>
         <td>{r.status === 'Submitted' && can('approve') && <div className="row"><button className="btn sm pri" onClick={() => decide(r, 'Approved')}>Approve</button><button className="btn sm" onClick={() => decide(r, 'Returned')}>Return & undo</button></div>}</td></tr>)}
     </tbody></table></div>}

@@ -10,6 +10,7 @@ import { Sheet, useDraft, type Col } from '../../lib/sheet';
 import { teamOf } from '../Work';
 import { planStatus, KrModal } from '../OkrPlan';
 import { SubmitModal } from './Record';
+import { etDate } from '../../lib/ethiopian';
 
 const LEADS = ['unit_head', 'planning_head', 'super_admin', 'group_strategy', 'executive'];
 export const isHead = (role: string) => role !== 'employee';
@@ -229,7 +230,7 @@ function Activities() {
     const withIdx = d.rows.map((r, i) => [r, i] as [Row, number]);
     dels.slice().sort((a, b) => (a.due_date || '9').localeCompare(b.due_date || '9')).forEach(dl => { const list = withIdx.filter(([r]) => r.del === dl.id).sort((a, b) => (a[0].week || '').localeCompare(b[0].week || ''));
       const k = byId(db.key_results, dl.key_result_id); const done = list.filter(([r]) => r.status === 'Done').length;
-      gRows.push({ _header: <span className="ghead"><b>{dl.title}</b><span className="mini">{k ? 'KR: ' + k.title.slice(0, 70) : 'No key result'}{scope === 'team' ? ' · ' + posName(db, dl.owner_position_id) : ''}{dl.due_date ? ' · due ' + dl.due_date : ''}{dl.weight != null ? ` · ${dl.weight}%` : ''} · {list.length ? `${done}/${list.length} activities done` : 'no activities yet'}</span><Pill tone={dl.status === 'accepted' ? 'good' : dl.status === 'done' ? 'warn' : dl.status === 'returned' ? 'bad' : 'none'}>{DST[dl.status] || dl.status}</Pill>{canAdd && <button className="btn xs" onClick={() => { setAddTo(dl.id); d.add({ title: '', kind: 'Task', category: '', del: dl.id, week: wsDefault, owner: dl.owner_position_id, due: '', priority: '2', top: '', status: 'Not started', baseline: '', carried: 0 } as Row); }}>+ Activity</button>}</span> }); gIndex.push(-1);
+      gRows.push({ _header: <span className="ghead"><b>{dl.title}</b><span className="mini">{k ? 'KR: ' + k.title.slice(0, 70) : 'No key result'}{scope === 'team' ? ' · ' + posName(db, dl.owner_position_id) : ''}{dl.due_date ? ' · due ' + etDate(dl.due_date) : ''}{dl.weight != null ? ` · ${dl.weight}%` : ''} · {list.length ? `${done}/${list.length} activities done` : 'no activities yet'}</span><Pill tone={dl.status === 'accepted' ? 'good' : dl.status === 'done' ? 'warn' : dl.status === 'returned' ? 'bad' : 'none'}>{DST[dl.status] || dl.status}</Pill>{canAdd && <button className="btn xs" onClick={() => { setAddTo(dl.id); d.add({ title: '', kind: 'Task', category: '', del: dl.id, week: wsDefault, owner: dl.owner_position_id, due: '', priority: '2', top: '', status: 'Not started', baseline: '', carried: 0 } as Row); }}>+ Activity</button>}</span> }); gIndex.push(-1);
       list.forEach(([r, i]) => { gRows.push(r); gIndex.push(i); }); });
     const loose = withIdx.filter(([r]) => !r.del || !dels.some(x => x.id === r.del)).sort((a, b) => (a[0].week || '').localeCompare(b[0].week || ''));
     if (loose.length) { gRows.push({ _header: <span className="ghead"><b>Not linked to a {t('deliverable').toLowerCase()}</b><span className="mini">unplanned or general work · {loose.length} activities</span></span> }); gIndex.push(-1); loose.forEach(([r, i]) => { gRows.push(r); gIndex.push(i); }); }

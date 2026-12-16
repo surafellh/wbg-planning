@@ -1,18 +1,19 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useData, byId, type DB, type Row } from '../lib/data';
-import { orgScore, orgScoreOwn, personResult, krState, pct, money, planBy, actualBy, lastActualMonth, krsOf, weekStart, ymd, MONTHS, bandOf, currentPeriod, periodLabel, workStats, delivScore, subtreeIds, curMonth, incomeStatement, cashFlow, sum, IS_KEY, linesOf, type Period } from '../lib/calc';
+import { orgScore, orgScoreOwn, personResult, krState, pct, money, planBy, actualBy, lastActualMonth, krsOf, weekStart, ymd, MONTHS, bandOf, currentPeriod, periodLabel, workStats, delivScore, subtreeIds, curMonth, incomeStatement, cashFlow, sum, IS_KEY, linesOf, type Period, cutoffLabel, FY } from '../lib/calc';
 import { Page, UnitPicker, Pill, Bar, Ring, BarChart, LineChart, StatusStack, usePeriod, PeriodPicker, StatePill, Seg } from '../lib/ui';
 import { planStatus } from './OkrPlan';
 import { openRescope } from './AnnualPlan';
 import { statusCounts, unitKrs } from './Goals';
 import { OrgRows, ExpandAll, useOpen, rowScore, subtreeKrs, orgKids } from '../lib/orgtree';
+import { fyLabel } from '../lib/ethiopian';
 
 function todosFor(db: DB, me: Row, unit: string, can: (c: string) => boolean): [string, string, string][] {
   const todos: [string, string, string][] = [];
   const wk = ymd(weekStart(new Date()));
   const myActs = db.activities.filter(a => a.owner_position_id === me.id && a.week_start === wk);
-  if (!myActs.length) todos.push(["Plan this week's activities", 'Update before Saturday 2:00 PM.', '/week']);
+  if (!myActs.length) todos.push(["Plan this week's activities", `Update before ${cutoffLabel()}.`, '/week']);
   else if (myActs.some(a => a.status !== 'Done')) todos.push([`${myActs.filter(a => a.status !== 'Done').length} activities to update this week`, 'Status and % done before the cut-off.', '/week']);
   const m = curMonth();
   const toDeliver = db.deliverables.filter(d => d.owner_position_id === me.id && d.month <= m && ['planned', 'returned'].includes(d.status));
@@ -26,7 +27,7 @@ function todosFor(db: DB, me: Row, unit: string, can: (c: string) => boolean): [
     db.plan_status.filter(s => s.status === 'Submitted' || (s.status === 'Endorsed' && can('finalApprove'))).forEach(s => todos.push([`${byId(db.org_units, s.unit_id)?.name}: ${s.plan_kind === 'okr' ? 'OKR plan' : 'annual plan'} to approve`, 'Approve or return with a note.', s.plan_kind === 'okr' ? '/studio/okr' : '/studio/revenue']));
     db.rescopes.filter(r => r.status === 'Submitted').forEach(r => todos.push([`${byId(db.org_units, r.unit_id)?.name}: rescope to decide`, r.trigger, '/studio/rescope']));
   }
-  if (can('editOKR')) { const st = planStatus(db, unit, 'okr')?.status; if (!st || st === 'Draft' || st === 'Returned') todos.push(['OKR plan 2026/27 not submitted', st === 'Returned' ? 'Returned by Group Strategy — see the note.' : 'Review, weight and submit.', '/studio/okr']); }
+  if (can('editOKR')) { const st = planStatus(db, unit, 'okr')?.status; if (!st || st === 'Draft' || st === 'Returned') todos.push([`OKR plan ${fyLabel(FY)} not submitted`, st === 'Returned' ? 'Returned by Group Strategy — see the note.' : 'Review, weight and submit.', '/studio/okr']); }
   if (can('editPlan') && openRescope(db, unit)) todos.push(['A rescope is open', 'Finish the changes and submit it.', '/studio/rescope']);
   return todos;
 }

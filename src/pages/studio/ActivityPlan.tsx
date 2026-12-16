@@ -38,7 +38,7 @@ export function ActivityPlan() {
   const list = [...groups.values()].sort((a, b) => String(a.o?.text || '~').localeCompare(String(b.o?.text || '~')) || (a.k?.sort || 0) - (b.k?.sort || 0));
   const owner = (id: string) => byId(db.positions, id)?.holder_name || '—';
   return <Page title="Activity plan" desc="The operating-plan activities that deliver each key result, with what is planned each month. Achievement is recorded in Work → Activity progress."
-    help={<><p>Each activity serves one key result and has an owner, a unit of measure, a calculation method and a plan for each month (July–June). Leave a month empty when nothing is planned for it; a quarterly activity has figures only in its quarter months.</p>
+    help={<><p>Each activity serves one key result and has an owner, a unit of measure, a calculation method and a plan for each month (Hamle–Sene). Leave a month empty when nothing is planned for it; a quarterly activity has figures only in its quarter months.</p>
       <p>The key result is measured by its activities: its progress is the average achievement of the activities due.</p>
       <p>Activities from the ERP are marked <i>ERP</i>. You can correct them here, but loading a new ERP export replaces their plan with the ERP's. Activities added here stay as they are.</p></>}
     actions={mayAdd ? <button className="btn pri" onClick={() => setEdit({ unit_id: unit, target_logic: 'average', monthly: Array(12).fill(null), owner_position_id: mayEdit ? undefined : me?.id })}>+ Activity</button> : undefined}>

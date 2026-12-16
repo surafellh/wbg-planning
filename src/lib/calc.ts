@@ -2,20 +2,21 @@
    Everything is measured for a PERIOD — a month, quarter, half or the year — against that
    period's target. Status is judged on pace: what share of the period has passed. */
 import type { DB, Row } from './data';
+import { fromEth, fyEth, etClock } from './ethiopian';
 
 export const FY = '2026/27';
 // ---------------- fiscal calendar ----------------
-// FY starts 8 July (Hamle 1). Months carry Gregorian names but start on the Ethiopian month.
-export const MONTHS = ['Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec', 'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun'];
+// Ethiopian fiscal year: Hamle 1 to Sene 30 (FY '2026/27' = FY 2019 E.C.). Pagume counts in Nehase, so there are 12 reporting months.
+export const MONTHS = ['Hamle', 'Nehase', 'Meskerem', 'Tikimt', 'Hidar', 'Tahsas', 'Tir', 'Yekatit', 'Megabit', 'Miyazya', 'Ginbot', 'Sene'];
 export function fyStartYear(fy: string) { return parseInt(fy.slice(0, 4), 10); }
 /** Start date of fiscal month m (1..13; 13 = start of the next year). */
 export function monthStart(fy: string, m: number): Date {
   const y = fyStartYear(fy);
   if (m >= 13) return monthStart(`${y + 1}/${String(y + 2).slice(2)}`, 1);
-  if (m === 1) return new Date(Date.UTC(y, 6, 8));
-  if (m === 2) return new Date(Date.UTC(y, 7, 7));
-  const mesk = new Date(Date.UTC(y, 8, (y + 1) % 4 === 0 ? 12 : 11)); // Meskerem 1
-  return new Date(mesk.getTime() + (m - 3) * 30 * 864e5);
+  const e = fyEth(fy); // Ethiopian year the fiscal year ends in
+  if (m === 1) return fromEth(e - 1, 11, 1); // Hamle 1
+  if (m === 2) return fromEth(e - 1, 12, 1); // Nehase 1 (Nehase month runs through Pagume)
+  return fromEth(e, m - 2, 1); // Meskerem 1 … Sene 1
 }
 export function monthOf(fy: string, d: Date): number { for (let m = 12; m >= 1; m--) if (d >= monthStart(fy, m)) return m; return 1; }
 export const qOfMonth = (m: number) => Math.ceil(m / 3);
@@ -31,7 +32,7 @@ export function weekLabel(ws: Date) { const m = monthOf(FY, new Date(ws.getTime(
 export const CAL = { cutoffDay: 7, cutoffHour: 14, monthClose: 9 };
 export function setCalendar(c: Partial<typeof CAL> | undefined) { if (c) Object.assign(CAL, Object.fromEntries(Object.entries(c).filter(([, v]) => v != null && String(v) !== '').map(([k, v]) => [k, Number(v)]))); }
 const DAYN = ['Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday'];
-export function cutoffLabel() { const h = CAL.cutoffHour; return `${DAYN[CAL.cutoffDay % 7]} ${h % 12 || 12}:00 ${h < 12 ? 'AM' : 'PM'}`; }
+export function cutoffLabel() { return `${DAYN[CAL.cutoffDay % 7]} ${etClock(CAL.cutoffHour)}`; }
 export function cutoffOf(ws: Date) { return new Date(ws.getTime() + CAL.cutoffDay * 864e5 + (CAL.cutoffHour - 3) * 3600e3); }
 export const today = () => new Date();
 export const curMonth = () => { const n = today(); if (n < monthStart(FY, 1)) return 1; if (n >= monthStart(FY, 13)) return 12; return monthOf(FY, n); };

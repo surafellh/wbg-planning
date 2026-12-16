@@ -47,7 +47,7 @@ export function ActivityProgress() {
   const future = m > curMonth();
   const when = view === 'month' ? MONTHS[m - 1] : `Jul–${MONTHS[m - 1]}`;
   return <Page title="Activity progress" desc="Your annual activities from the operating plan: what was planned and what was achieved, by month or for the year so far."
-    help={<><p><b>This month</b> lists only the activities planned (or recorded) in the month you pick, with that month's plan and achievement. <b>Year to date</b> adds up everything planned from July to that month, so an activity planned only in July still appears in September with its July result.</p>
+    help={<><p><b>This month</b> lists only the activities planned (or recorded) in the month you pick, with that month's plan and achievement. <b>Year to date</b> adds up everything planned from Hamle to that month, so an activity planned only in Hamle still appears in Meskerem with its Hamle result.</p>
       <p><b>Recording achievement:</b> open an activity (click its row) and type what was achieved in the month, or use the box in the <i>Achieved</i> column in the month view. The owner of the activity and the unit's planners can record it. A month that has not started cannot be recorded.</p>
       <p><b>Who can see what:</b> team members see only their own activities. Department and division heads see their own organisation and everything below it. Unit heads and planning heads see their whole unit. Group Strategy, system admin and top management can pick any unit. Nobody sees another unit.</p>
       <p><b>Whose activities?</b> An activity belongs to the person named on it in the operating plan; when no one is named, to the owner of the key result it serves.</p>

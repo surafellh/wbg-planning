@@ -6,6 +6,7 @@ import { FY, fmt, personResult } from '../../lib/calc';
 import { Page, Cmd, Seg, Pill, Empty, NumIn } from '../../lib/ui';
 import { useBehaviour, formsOf, formKeyOf, formMax, raterTotal, scorePerson, roundLabel, finalScore, saveForms, autoAssign, assignedMsg, rated, DEFAULT_FORMS, FORM_KEYS, RELATIONS, REL_NAME, type Forms, type FormKey } from '../../lib/behaviour';
 import { EVAL_HELP, RateForm } from '../work/Evaluations';
+import { etDate } from '../../lib/ethiopian';
 
 type B = ReturnType<typeof useBehaviour>;
 const STATUS_TONE: Record<string, string> = { Draft: 'info', Open: 'warn', Closed: 'good' };
@@ -89,7 +90,7 @@ function RoundsTab({ B, rounds, onPick }: { B: B; rounds: Row[]; onPick: (id: st
     <Cmd right={<><Seg value={half} options={[[1, 'H1 (Q1–Q2)'], [2, 'H2 (Q3–Q4)']]} onChange={setHalf} /><button className="btn pri" disabled={busy || exists} title={exists ? 'This round already exists' : ''} onClick={() => run(async () => { const { data, error } = await sb.from('behavior_rounds').insert({ fiscal_year: FY, half, title: `${FY} H${half} behavioural evaluation` }).select().single(); if (error) return error.message; const a = await autoAssign(db!, data, []); if (a.error) return a.error.message; toast('Round created. ' + assignedMsg(a)); return null; })}>Create round {FY} H{half}</button></>} />
     {!rounds.length ? <Empty>No rounds yet. Create the round for the half year above.</Empty> : <div className="tw"><table className="t"><thead><tr><th>Round</th><th>Status</th><th className="n">People</th><th className="n">Ratings submitted</th><th /></tr></thead><tbody>
       {rounds.map(r => { const rs = B.raters.filter(x => x.round_id === r.id); const sub = rs.filter(x => x.status === 'Submitted').length; const people = new Set(rs.map(x => x.position_id)).size;
-        return <tr key={r.id}><td><b>{roundLabel(r)}</b>{r.closed_at && <div className="mini">closed {new Date(r.closed_at).toLocaleDateString()}</div>}</td><td><Pill tone={STATUS_TONE[r.status]}>{r.status}</Pill></td><td className="n">{people}</td><td className="n">{sub}/{rs.length}</td>
+        return <tr key={r.id}><td><b>{roundLabel(r)}</b>{r.closed_at && <div className="mini">closed {etDate(r.closed_at)}</div>}</td><td><Pill tone={STATUS_TONE[r.status]}>{r.status}</Pill></td><td className="n">{people}</td><td className="n">{sub}/{rs.length}</td>
           <td><div className="row" style={{ justifyContent: 'flex-end' }}>
             <button className="btn sm" onClick={() => onPick(r.id)}>Raters</button>
             {r.status !== 'Closed' && <button className="btn sm" disabled={busy} title="Add the supervisor, peers, subordinates and self for everyone in all units (keeps what is already set)" onClick={() => run(async () => { const a = await autoAssign(db!, r, B.raters); if (a.error) return a.error.message; toast(assignedMsg(a)); return null; })}>Assign raters</button>}

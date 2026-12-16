@@ -3,9 +3,10 @@ import { Sheet, useDraft, type Col } from '../lib/sheet';
 import { SaveBar } from './work/Plan';
 import { useData, useSave, byId, canEnterActuals, type DB, type Row } from '../lib/data';
 import { sb } from '../lib/supabase';
-import { MONTHS, lineVals, lineQty, linesOf, sum, money, fmt, actualBy, lastActualMonth, pct, lineActual, curMonth, krsOf } from '../lib/calc';
+import { MONTHS, lineVals, lineQty, linesOf, sum, money, fmt, actualBy, lastActualMonth, pct, lineActual, curMonth, krsOf, FY } from '../lib/calc';
 import { Page, Cmd, Seg, NumIn, Empty, Modal, Pill, Bar } from '../lib/ui';
 import { planStatus, StatusBar } from './OkrPlan';
+import { fyLabel } from '../lib/ethiopian';
 
 export function openRescope(db: DB, unit: string) { return db.rescopes.find(r => r.unit_id === unit && r.status === 'Open'); }
 /** The annual plan can be changed while it is a draft, or through an open rescope once approved. */
@@ -224,7 +225,7 @@ export function RevenuePlan() {
   const opts: [string, string][] = u.revenue_model === 'product' ? [['pva', 'Plan vs actual'], ['qty', 'Quantity × price'], ['value', 'Amount']] : [['pva', 'Projects']]; if (canAct && linesOf(db, unit, 'rev').length) opts.push(['act', 'Enter actuals']);
   return <Page title="Revenue plan" desc={u.revenue_model === 'project' ? 'Projects and engagements, contract values and billing milestones.' : 'Quantity × price by product line, month by month, against actual.'} help={PLAN_HELP}>
     <Cmd right={opts.length > 1 ? <Seg value={view} options={opts} onChange={v => setView(v as any)} /> : undefined} />
-    <StatusBar unit={unit} kind="annual" label="Annual plan 2026/27" />
+    <StatusBar unit={unit} kind="annual" label={`Annual plan ${fyLabel(FY)}`} />
     {why && <div className="banner">{why}</div>}
     {view === 'act' ? <ActualsEntry unit={unit} sec="rev" /> : u.revenue_model === 'project' ? <ProjectRevenue unit={unit} editable={editable} /> : u.revenue_model === 'none' ? <Empty>{u.name} is a function unit with no revenue plan. Its budget is under Plan → Budget.</Empty> : <PlanGrid unit={unit} sec="rev" view={view as any} editable={editable} />}
   </Page>;
@@ -237,7 +238,7 @@ export function BudgetPlan() {
   const cur = secs.includes(sec as any) ? sec : secs[0] || 'opex';
   return <Page title="Budget" desc="Cost of sales, operating expenses, capital spending and projects, against actual." help={PLAN_HELP}>
     <Cmd>{secs.length > 0 && <Seg value={cur} options={secs.map(s => [s, SECN[s]] as [string, string])} onChange={setSec} />}<Seg value={view} options={[['pva', 'Plan vs actual'], ['value', 'Plan'], ...(canEnterActuals(db, me, role) ? [['act', 'Enter actuals'] as [string, string]] : [])]} onChange={v => setView(v as any)} /></Cmd>
-    <StatusBar unit={unit} kind="annual" label="Annual plan 2026/27" />
+    <StatusBar unit={unit} kind="annual" label={`Annual plan ${fyLabel(FY)}`} />
     {why && <div className="banner">{why}</div>}
     {secs.length ? (view === 'act' ? <ActualsEntry unit={unit} sec={cur} /> : <PlanGrid unit={unit} sec={cur} view={view} editable={editable} />) : <Empty>No budget lines loaded for this unit.</Empty>}
     <p className="note">Costs are treated as budget: key results about saving cost link to these lines (OKR plan → key result → From the annual plan, Better when: Lower).</p>

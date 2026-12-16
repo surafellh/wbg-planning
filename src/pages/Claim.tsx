@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { sb } from '../lib/supabase';
 import { useData, useSave, byId, type Row } from '../lib/data';
 import { Pill } from '../lib/ui';
+import { etDate } from '../lib/ethiopian';
 
 const LEAD: Record<string, string> = { unit_head: 'Unit head', planning_head: 'Planning head', finance: 'Finance', dept_head: 'Department head', div_head: 'Division head' };
 
@@ -27,7 +28,7 @@ export function ClaimScreen() {
     <div className="brand" style={{ padding: 0 }}><span>WBG</span>Planning</div>
     <h2>Find your position</h2>
     <p>You are signed in as <b>{user.email}</b>. Pick your position once and the app links it to your account. Team-member positions link straight away; leadership positions are confirmed by Group Strategy.</p>
-    {pending && <div className="banner">Waiting for Group Strategy to confirm your request{pending.created_at ? ` (sent ${pending.created_at.slice(0, 10)})` : ''}.</div>}
+    {pending && <div className="banner">Waiting for Group Strategy to confirm your request{pending.created_at ? ` (sent ${etDate(pending.created_at)})` : ''}.</div>}
     <label className="f">Your name or job title<input type="text" value={q} onChange={e => setQ(e.target.value)} autoFocus placeholder="e.g. Ataklti or Planning" /></label>
     {rows.length > 0 && <div className="tw"><table className="t"><tbody>{rows.map(r => <tr key={r.id}><td><b>{r.holder_name || 'Vacant'}</b><div className="note">{r.title} · {r.org}{r.unit && r.unit !== r.org ? ' · ' + r.unit : ''}</div></td>
       <td>{LEAD[r.role] && <Pill tone="info">{LEAD[r.role]} — needs confirmation</Pill>}</td>

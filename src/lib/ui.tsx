@@ -41,7 +41,7 @@ function PrintHead({ title }: { title: string }) {
   const u = db?.org_units.find(x => x.id === unit)?.name;
   let per = ''; try { const p = JSON.parse(localStorage.getItem('wbg.period') || 'null'); if (p?.t) per = periodLabel(p); } catch { /* ignore */ }
   return <div className="printhead"><div className="ph1"><b>WBG Planning &amp; Performance</b>{SPACE === 'demo' && <span className="phdemo">DEMO — practice data, not real</span>}</div>
-    <div className="ph2"><span><b>{title}</b>{u ? ` · ${u}` : ''}</span><span>{per && `Period setting: ${per} · `}Printed {new Date().toLocaleString(undefined, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })}{me?.holder_name ? ` by ${me.holder_name}` : ''}</span></div></div>;
+    <div className="ph2"><span><b>{title}</b>{u ? ` · ${u}` : ''}</span><span>{per && `Period setting: ${per} · `}Printed {etDateTime(new Date())}{me?.holder_name ? ` by ${me.holder_name}` : ''}</span></div></div>;
 }
 
 export function Modal({ title, onClose, children, wide }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
@@ -167,6 +167,7 @@ export function OrgFilter({ value, onChange, label = 'Whole unit' }: { value: st
 
 /* ---------------- periods ---------------- */
 import { currentPeriod, periodOptions, periodLabel, type Period, type PT } from './calc';
+import { etDateTime } from './ethiopian';
 export function usePeriod(def: PT = 'Q'): [Period, (p: Period) => void] {
   const [p, setP] = useState<Period>(() => { try { const s = JSON.parse(localStorage.getItem('wbg.period') || 'null'); if (s && s.t && s.n) return s; } catch { /* ignore */ } return currentPeriod(def); });
   const set = (x: Period) => { setP(x); try { localStorage.setItem('wbg.period', JSON.stringify(x)); } catch { /* ignore */ } };
