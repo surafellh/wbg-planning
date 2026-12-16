@@ -56,8 +56,26 @@ export function happyToday(d = new Date()) { const day = Math.floor(new Date(d.g
 /** Happiness message card, always on the Today page. */
 export function HappyCard() {
   const now = useNow();
-  return <section className="lsec"><h3>Today's happiness message</h3>
-    <div className="lcard row" style={{ gap: 16, alignItems: 'center' }}><span style={{ fontSize: 30 }} aria-hidden>😊</span><b style={{ flex: 1, fontSize: 16 }}>{happyToday(now)}</b></div></section>;
+  return <section className="lsec"><h3>Today's happiness message · from the CHO</h3>
+    <div className="lcard row" style={{ gap: 16, alignItems: 'center' }}><span style={{ fontSize: 30 }} aria-hidden>😊</span><span style={{ flex: 1 }}><b style={{ fontSize: 16 }}>{happyToday(now)}</b><div className="mini">— {CHO_SIGN}</div></span></div></section>;
+}
+
+export const CHO_SIGN = 'Chief Happiness Officer, Wagwago Business Group';
+
+/** Pop-up with today's happiness message from the CHO, shown once a day when an employee opens the app. */
+export function HappyPopup() {
+  const key = 'cho-happy-' + new Date().toDateString();
+  const [open, setOpen] = useState(() => { try { return !localStorage.getItem(key); } catch { return true; } });
+  if (!open) return null;
+  const close = () => { setOpen(false); try { localStorage.setItem(key, '1'); } catch { /* storage not available */ } };
+  return <div className="overlay" style={{ alignItems: 'center' }} onMouseDown={e => { if (e.target === e.currentTarget) close(); }}>
+    <div className="modal" role="dialog" aria-modal="true" aria-label="Happiness message from the CHO" style={{ width: 'min(460px,100%)', padding: '26px 26px 20px', textAlign: 'center' }}>
+      <div style={{ fontSize: 40 }} aria-hidden>😊</div>
+      <div className="mini" style={{ fontWeight: 700, letterSpacing: '.04em', textTransform: 'uppercase', margin: '6px 0 10px' }}>A message from your CHO</div>
+      <p style={{ fontSize: 18, fontWeight: 700, lineHeight: 1.4, margin: '0 0 12px' }}>{happyToday()}</p>
+      <p className="mini" style={{ margin: '0 0 18px' }}>— {CHO_SIGN}</p>
+      <button className="btn pri" onClick={close} autoFocus>Thank you 💚</button>
+    </div></div>;
 }
 
 /** Card on the Today page. */
