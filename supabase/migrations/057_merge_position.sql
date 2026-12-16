@@ -1,0 +1,1 @@
+-- 057_merge_position: merge_position(from_pos, into_pos) RPC, group admin only; applied in the database (moves sign-in, name, email and all owned work into the target seat, archives the source)
