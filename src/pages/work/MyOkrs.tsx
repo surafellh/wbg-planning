@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useData, byId, isVacant, visiblePositionIds, ROLE_NAME, type Row } from '../../lib/data';
-import { krsOf, krState, objScore, activityIn, periodMonths, liveObj, fmt, pct } from '../../lib/calc';
+import { personalOnly, krsOf, krState, objScore, activityIn, periodMonths, liveObj, fmt, pct } from '../../lib/calc';
 import { Page, Cmd, Ring, Bar, Empty, PeriodPicker, usePeriod, UnitPicker } from '../../lib/ui';
 import { KrDrawer } from '../Goals';
 
@@ -21,7 +21,7 @@ export default function MyOkrs() {
     const mineObjs = db.objectives.filter(o => liveObj(o) && o.owner_position_id === pos.id);
     const krOwned = db.key_results.filter(k => !k.retired_at && (k.state || 'active') === 'active' && k.owner_position_id === pos.id);
     const objIds = new Set<string>([...mineObjs.map(o => o.id), ...krOwned.map(k => k.objective_id)]);
-    const objs = [...objIds].map(id => byId(db.objectives, id)).filter((o): o is Row => !!o && liveObj(o)).sort((a, b) => ['unit', 'department', 'division', 'individual'].indexOf(a.level) - ['unit', 'department', 'division', 'individual'].indexOf(b.level) || String(a.text).localeCompare(b.text));
+    const objs = personalOnly([...objIds].map(id => byId(db.objectives, id)).filter((o): o is Row => !!o && liveObj(o))).sort((a, b) => ['unit', 'department', 'division', 'individual'].indexOf(a.level) - ['unit', 'department', 'division', 'individual'].indexOf(b.level) || String(a.text).localeCompare(b.text));
     return <section className="pil"><div className="pilh">{pos.holder_name || pos.title}<span className="sp" /><small>{pos.title} · {byId(db.org_units, pos.org_unit_id)?.name} · {ROLE_NAME[pos.role as keyof typeof ROLE_NAME]}</small></div>
       {!objs.length && <p className="note" style={{ padding: 10 }}>No objectives or key results are linked to this person yet.</p>}
       {objs.map(o => { const ks = krsOf(db, o.id).filter(k => k.owner_position_id === pos.id || (o.owner_position_id === pos.id && !k.owner_position_id));

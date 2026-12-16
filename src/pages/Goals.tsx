@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Targets } from './work/Plan';
 import { useData, useSave, byId, posName, managerOf, isVacant, visiblePositionIds, type DB, type Row } from '../lib/data';
 import { sb } from '../lib/supabase';
-import { ontimeCount, krActivities, activityIn, krSources, krState, objScore, objState, krsOf, childObjectives, fmt, pct, MONTHS, periodLabel, periodMonths, krTarget, krActual, monthlyValues, curMonth, qOfMonth, AGG_NAME, DIR_NAME, currentPeriod, orgScore, avg, weighted, dueWeighted, subtreeIds, unitOfObjective, krDrivers, ownShare, liveObj, type Period } from '../lib/calc';
+import { personalOnly, ontimeCount, krActivities, activityIn, krSources, krState, objScore, objState, krsOf, childObjectives, fmt, pct, MONTHS, periodLabel, periodMonths, krTarget, krActual, monthlyValues, curMonth, qOfMonth, AGG_NAME, DIR_NAME, currentPeriod, orgScore, avg, weighted, dueWeighted, subtreeIds, unitOfObjective, krDrivers, ownShare, liveObj, type Period } from '../lib/calc';
 import { Page, Cmd, Ring, Bar, Pill, Drawer, Empty, Seg, PeriodPicker, usePeriod, StatusStack, Modal, StatePill, OrgFilter, NumIn, ViewTabs, WeightSplit, splitColor, MoreMenu } from '../lib/ui';
 
 export const MEASURE: Record<string, [string, string]> = { plan: ['₿', 'From the annual plan'], deliverables: ['✓', 'From deliverables'], children: ['↳', 'From the objectives below'], activities: ['▦', 'From the operating-plan activities'], rollup: ['Σ', "Combined from the team's key results"], manual: ['✎', 'Checked in with evidence'] };
@@ -102,7 +102,7 @@ export function PersonCascade({ unit, p }: { unit: string; p: Period }) {
   owners.forEach(o => { const m = up(o); if (m) (kids.get(m.id) || kids.set(m.id, []).get(m.id)!).push(o); else roots.push(o); });
   const rank = ['unit_head', 'planning_head', 'dept_head', 'div_head', 'employee']; const ord = (a: Row, b: Row) => (rank.indexOf(a.role) - rank.indexOf(b.role)) || String(a.holder_name || a.title).localeCompare(String(b.holder_name || b.title));
   const Person = ({ pos, depth }: { pos: Row; depth: number }) => {
-    const mine = (by.get(pos.id) || []).sort((a, b) => ['unit', 'department', 'division', 'individual'].indexOf(a.level) - ['unit', 'department', 'division', 'individual'].indexOf(b.level) || String(a.text).localeCompare(b.text));
+    const mine = personalOnly(by.get(pos.id) || []).sort((a, b) => ['unit', 'department', 'division', 'individual'].indexOf(a.level) - ['unit', 'department', 'division', 'individual'].indexOf(b.level) || String(a.text).localeCompare(b.text));
     const open = !shut.has(pos.id); const sub = (kids.get(pos.id) || []).sort(ord);
     return <div className="obj" style={{ marginLeft: depth ? 14 : 0 }}>
       <div className="objh"><div className="ot"><button className="linkbtn" onClick={() => setShut(x => { const n = new Set(x); n.has(pos.id) ? n.delete(pos.id) : n.add(pos.id); return n; })}>{open ? '▾' : '▸'}</button> <b>{pos.holder_name || pos.title}</b>

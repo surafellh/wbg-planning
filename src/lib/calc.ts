@@ -98,6 +98,10 @@ export function unitOfObjective(db: DB, oid: string) { return db.objectives.find
 export function krsOf(db: DB, oid: string, all = false) { return db.key_results.filter(k => k.objective_id === oid && !k.retired_at && (all || (k.state || 'active') === 'active')).sort((a, b) => (a.sort || 0) - (b.sort || 0)); }
 /** A deliverable counts once the manager accepts it — or once delivered, when acceptance is switched off in Studio → Configuration → Approvals. */
 export const isAccepted = (db: DB, d: Row) => d.status === 'accepted' || (d.status === 'done' && db.settings.approvals?.accept_deliverables === false);
+/** The same key result can exist twice: once on an organisational objective and once on a person's own objective. Where a list mixes both, keep the organisational one. */
+export function uniqueKrs(db: DB, krs: any[]) { const lvl = new Map(db.objectives.map((o: any) => [o.id, o.level])); const n = (s: any) => String(s || '').trim().toLowerCase().replace(/\s+/g, ' '); const orgT = new Set(krs.filter(k => lvl.get(k.objective_id) !== 'individual').map(k => n(k.title))); return krs.filter(k => lvl.get(k.objective_id) !== 'individual' || !orgT.has(n(k.title))); }
+/** In a person's own view: their personal objectives, or, if they have none yet, the organisational ones they own. Never both. */
+export const personalOnly = (objs: any[]) => objs.some(o => o.level === 'individual') ? objs.filter(o => o.level === 'individual') : objs;
 export const liveObj = (o: Row) => o.status !== 'Archived' && (o.state || 'active') === 'active';
 export function childObjectives(db: DB, oid: string) { return db.objectives.filter(o => o.parent_objective_id === oid && liveObj(o)); }
 /** Organisation key results of a unit (unit, department and division objectives — not archived personal ones). */

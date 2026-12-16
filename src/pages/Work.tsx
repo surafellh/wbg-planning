@@ -3,7 +3,7 @@ import { useSearchParams, Link } from 'react-router-dom';
 import { useData, useSave, byId, posName, notifyPositions, managerOf, type DB, type Row } from '../lib/data';
 import { Thread } from '../lib/social';
 import { sb } from '../lib/supabase';
-import { weekStart, weekLabel, ymd, monthOf, MONTHS, krsOf, cutoffOf, cutoffLabel, curMonth, FY, krState, pct, workStats, delivScore, periodLabel, currentPeriod, qOfMonth } from '../lib/calc';
+import { uniqueKrs, weekStart, weekLabel, ymd, monthOf, MONTHS, krsOf, cutoffOf, cutoffLabel, curMonth, FY, krState, pct, workStats, delivScore, periodLabel, currentPeriod, qOfMonth } from '../lib/calc';
 import { Page, Seg, Pill, Empty, Modal, NumIn, Drawer, Bar, UnitPicker, StatePill } from '../lib/ui';
 import { KrDrawer } from './Goals';
 import { FileChips } from '../lib/files';
@@ -53,7 +53,7 @@ export function ActivityDrawer({ a0, onClose, canEdit }: { a0: Row; onClose: () 
   const { db, units } = useData(); const save = useSave(); const [f, setF] = useState<Row>({ ...a0 });
   if (!db) return null; const a = byId(db.activities, a0.id) || a0; const { d, k, o } = linkPath(db, a);
   const myDels = db.deliverables.filter(x => x.owner_position_id === a.owner_position_id && x.status !== 'removed' && Math.abs(x.month - monthOf(FY, new Date(a.week_start))) <= 1);
-  const krs = db.objectives.filter(x => x.unit_id === a.unit_id).flatMap(x => krsOf(db, x.id));
+  const krs = uniqueKrs(db, db.objectives.filter(x => x.unit_id === a.unit_id).flatMap(x => krsOf(db, x.id)));
   const upd = (patch: Row, msg?: string) => save(() => sb.from('activities').update(patch).eq('id', a.id), ['activities'], msg);
   const next = ymd(new Date(new Date(a.week_start + 'T00:00:00Z').getTime() + 7 * 864e5));
   return <Drawer title="Activity" onClose={onClose}>
@@ -173,7 +173,7 @@ export function AcceptForm({ d, onDone }: { d: Row; onDone: () => void }) {
 }
 export function DelModal({ init, team, onClose }: { init: Row; team: Row[]; onClose: () => void }) {
   const { db, user, unit } = useData(); const save = useSave(); const [f, setF] = useState<Row>(init); if (!db) return null;
-  const u = f.unit_id || unit; const krs = db.objectives.filter(o => o.unit_id === u).flatMap(o => krsOf(db, o.id));
+  const u = f.unit_id || unit; const krs = uniqueKrs(db, db.objectives.filter(o => o.unit_id === u).flatMap(o => krsOf(db, o.id)));
   const set = (k: string, v: any) => setF(x => ({ ...x, [k]: v }));
   return <Modal title={f.id ? 'Edit deliverable' : 'New deliverable'} onClose={onClose}>
     <label className="f">Deliverable — a concrete output<input type="text" value={f.title || ''} onChange={e => set('title', e.target.value)} /></label>

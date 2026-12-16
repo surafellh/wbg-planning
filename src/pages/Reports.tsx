@@ -36,7 +36,7 @@ function Summary({ db, us, p }: { db: DB; us: string[]; p: Period }) {
 
 function OkrReport({ db, us, p }: { db: DB; us: string[]; p: Period }) {
   const [by, setBy] = useState<'goal' | 'obj' | 'kr'>('goal');
-  const krs = us.flatMap(u => unitKrs(db, u)); const objs = db.objectives.filter(o => us.includes(o.unit_id));
+  const krs = us.flatMap(u => unitKrs(db, u)); const objs = db.objectives.filter(o => us.includes(o.unit_id) && o.level !== 'individual');
   const qs = [1, 2, 3, 4].map(q => avg(us.map(u => orgScore(db, u, { t: 'Q', n: q }))));
   return <>
     <div className="kpis"><div className="tile"><div className="tv">{objs.length}</div><div className="tl">Objectives</div></div><div className="tile"><div className="tv">{krs.length}</div><div className="tl">Key results</div></div>

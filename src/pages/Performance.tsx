@@ -19,7 +19,7 @@ const LVL: Record<string, string> = { unit: 'Unit', department: 'Department', di
 
 function OrgDrawer({ id, p, onClose, onPerson }: { id: string; p: Period; onClose: () => void; onPerson: (pos: Row) => void }) {
   const { db } = useData(); const [kr, setKr] = useState<string | null>(null); if (!db) return null;
-  const u = byId(db.org_units, id)!; const objs = db.objectives.filter(o => o.org_unit_id === id); const kids = db.org_units.filter(c => c.parent_id === id);
+  const u = byId(db.org_units, id)!; const objs = db.objectives.filter(o => o.org_unit_id === id && o.level !== 'individual'); const kids = db.org_units.filter(c => c.parent_id === id);
   const ids = subtreeIds(db, id); const pos = db.positions.filter(x => ids.has(x.org_unit_id) && x.holder_name); const posIds = new Set(pos.map(x => x.id));
   const ds = delivScore(db, posIds, p); const krs = objs.flatMap(o => krsOf(db, o.id)); const ws = workStats(db, posIds, ymd(weekStart(new Date())));
   const trend = Array.from({ length: curMonth() }, (_, i) => orgScore(db, id, { t: 'M', n: i + 1 }));
@@ -61,7 +61,7 @@ export function PersonDrawer({ pos, p, onClose }: { pos: Row; p: Period; onClose
 function OrgNode({ db, id, depth, p, onOpen }: { db: DB; id: string; depth: number; p: Period; onOpen: (id: string) => void }) {
   const u = byId(db.org_units, id); const [open, setOpen] = useState(depth < 1); if (!u) return null;
   const kids = db.org_units.filter(c => c.parent_id === id).sort((a, b) => a.sort - b.sort);
-  const own = db.objectives.filter(o => o.org_unit_id === id); const head = db.positions.find(x => x.org_unit_id === id && x.level !== 'employee');
+  const own = db.objectives.filter(o => o.org_unit_id === id && o.level !== 'individual'); const head = db.positions.find(x => x.org_unit_id === id && x.level !== 'employee');
   const ids = subtreeIds(db, id); const posIds = new Set(db.positions.filter(x => ids.has(x.org_unit_id)).map(x => x.id)); const ds = delivScore(db, posIds, p);
   const ownSc = orgScoreOwn(db, id, p); const sc = orgScore(db, id, p); const st = own.length ? statusCounts(db, own.flatMap(o => krsOf(db, o.id)), p) : null;
   return <div style={{ marginLeft: depth * 20 }}>

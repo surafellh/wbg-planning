@@ -68,7 +68,7 @@ export function OnTimePage() {
 /** Key results of the unit whose wording says “on time”, “submitted”, “within the deadline”… and that have no task yet. */
 function Suggestions({ onPick }: { onPick: (k: Row) => void }) {
   const { db, unit } = useData(); if (!db || !unit) return null;
-  const objs = new Set(db.objectives.filter(o => o.unit_id === unit && o.status !== 'Archived').map(o => o.id));
+  const objs = new Set(db.objectives.filter(o => o.unit_id === unit && o.status !== 'Archived' && o.level !== 'individual').map(o => o.id));
   const ks = db.key_results.filter(k => objs.has(k.objective_id) && (k.state || 'active') === 'active' && ONTIME_WORDS.test(k.title) && !db.ontime_tasks.some(t => t.key_result_id === k.id));
   if (!ks.length) return null;
   return <div className="card" style={{ marginTop: 14 }}><h4>Key results that look like on-time work ({ks.length})</h4>
@@ -102,7 +102,7 @@ function TaskForm({ init, onClose }: { init: Row; onClose: () => void }) {
   const set = (k: string, v: unknown) => setF({ ...f, [k]: v });
   if (!db || !unit) return null;
   const people = db.positions.filter(p => p.unit_id === unit && p.holder_name && p.status !== 'Vacant').sort((a, b) => String(a.holder_name).localeCompare(String(b.holder_name)));
-  const objs = db.objectives.filter(o => o.unit_id === unit && o.status !== 'Archived');
+  const objs = db.objectives.filter(o => o.unit_id === unit && o.status !== 'Archived' && o.level !== 'individual');
   const k = byId(db.key_results, f.key_result_id);
   async function store() {
     if (!f.title?.trim()) { toast('Give the task a name'); return; }
