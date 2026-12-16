@@ -78,6 +78,50 @@ export function HappyPopup() {
     </div></div>;
 }
 
+/** Short, clean jokes from the CHO — a smile every few hours. */
+export const JOKES = [
+  'Why did the spreadsheet go to therapy? It had too many issues it couldn\'t cell-ve.',
+  'I told my computer I needed a break. It said: "No problem — I\'ll go to sleep."',
+  'Why don\'t calendars ever win races? Their days are numbered.',
+  'My boss said "think outside the box". So I moved my desk to the corridor.',
+  'Why did the scarecrow get promoted? He was outstanding in his field.',
+  'I\'m reading a book about anti-gravity. It\'s impossible to put down.',
+  'Why did the coffee file a police report? It got mugged.',
+  'Teamwork is when everyone does what I say. — Every manager, secretly.',
+  'Why was the computer cold? It left its Windows open.',
+  'Parallel lines have so much in common. It\'s a shame they\'ll never meet.',
+  'Why did the KPI break up with the target? It felt it was always being measured.',
+  'I tried to catch fog yesterday. Mist.',
+  'Why did the pencil stay calm in the meeting? It knew how to get to the point.',
+  'What do you call a meeting with no coffee? A very long silence.',
+  'My plan for today: be productive. My plan for the next 5 minutes: think about lunch.',
+  'Why did the bicycle fall over? It was two-tired.',
+  'Why don\'t eggs tell jokes? They\'d crack each other up.',
+  'The early bird gets the worm. The second mouse gets the cheese.',
+  'Why did the budget go to the gym? To get in better shape before the review.',
+  'I asked the elevator for advice. It said: "Take it step by step." Wrong department.',
+];
+const JOKE_FIRST_MIN = 60, JOKE_EVERY_MIN = 180;
+
+/** A joke card in the corner: first one hour after opening the app, then every 3 hours, on workdays 8:00–18:00. */
+export function JokeToast() {
+  const now = useNow(); const [joke, setJoke] = useState<string | null>(null);
+  useEffect(() => {
+    if (joke || !isWorkday(now) || now.getHours() < 8 || now.getHours() >= 18 || current(now)) return;
+    let last = 0; try { last = Number(localStorage.getItem('cho-joke-last') || 0); } catch { /* storage not available */ }
+    if (!last) { last = now.getTime() - (JOKE_EVERY_MIN - JOKE_FIRST_MIN) * 60000; try { localStorage.setItem('cho-joke-last', String(last)); } catch { /* */ } }
+    if (now.getTime() - last < JOKE_EVERY_MIN * 60000) return;
+    let i = 0; try { i = Number(localStorage.getItem('cho-joke-i') || 0); localStorage.setItem('cho-joke-i', String(i + 1)); localStorage.setItem('cho-joke-last', String(now.getTime())); } catch { i = Math.floor(Math.random() * JOKES.length); }
+    setJoke(JOKES[i % JOKES.length]);
+  }, [now, joke]);
+  if (!joke) return null;
+  return <div role="status" className="lcard" style={{ position: 'fixed', right: 18, bottom: 18, zIndex: 60, width: 'min(340px, calc(100vw - 36px))', boxShadow: '0 12px 40px rgba(0,0,0,.22)', borderColor: 'var(--accent)' }}>
+    <div className="mini" style={{ fontWeight: 700, letterSpacing: '.04em', textTransform: 'uppercase', marginBottom: 6 }}>😄 Smile break · from your CHO</div>
+    <p style={{ margin: '0 0 12px', fontWeight: 600, lineHeight: 1.4 }}>{joke}</p>
+    <button className="btn sm pri" onClick={() => setJoke(null)}>Ha ha 😄</button>
+  </div>;
+}
+
 /** Card on the Today page. */
 export function SportCard() {
   const now = useNow(); const on = current(now); const nx = next(now);
