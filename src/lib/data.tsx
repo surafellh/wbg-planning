@@ -60,6 +60,7 @@ export function DataProvider({ user, children }: { user: any; children: ReactNod
         const next: any = { ...(prev || {}) };
         list.forEach((t, i) => { next[t] = got[i]; });
         // people who have left (archived positions) are kept only for People & access; every other list leaves them out
+        if (list.includes('positions') || list.includes('org_units')) { const on = new Map<string, string>((next.org_units || []).map((o: Row) => [o.id, o.name])); next.positions = (next.positions as Row[]).map(p => /^team member/i.test(p.title || '') && p.role && p.role !== 'employee' && p.role !== 'none' && on.get(p.org_unit_id) ? { ...p, title_raw: p.title_raw ?? p.title, title: `${ROLE_NAME[p.role as Role]} · ${on.get(p.org_unit_id)}` } : p); }
         if (list.includes('positions')) { next.positions_all = next.positions; next.positions = (next.positions as Row[]).filter(p => p.status !== 'Archived'); }
         [...TABLES, ...OPTIONAL_TABLES].forEach(t => { if (!next[t]) next[t] = []; });
         next.missing = [...((prev?.missing || []) as string[]).filter((t: string) => !list.includes(t)), ...missing];
