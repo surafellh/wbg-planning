@@ -13,7 +13,7 @@ export function PlanCalendar() {
   const { db, unit } = useData(); if (!db || !unit) return null;
   const fy = '2026/27';
   const steps: [string, string, string, string][] = [
-    ['Strategy refresh', 'May', 'Group Strategy', 'Group and unit goals confirmed for the coming year.'],
+    ['Strategy refresh', 'Ginbot', 'Group Strategy', 'Group and unit goals confirmed for the coming year.'],
     ['OKR plan', 'Ginbot – Sene', 'Unit head, planning head', 'Objectives from goals, key results, cascade and weights. Submitted to Group Strategy.'],
     ['Annual plan', 'Ginbot – Sene', 'Planning head, Finance', 'Revenue (quantity × price, or projects), cost of sales, opex, capex, cash flow. Group Strategy first, then top management give final approval.'],
     ['Quarter plan', 'Last 2 weeks of each quarter', 'Unit and department heads', 'Quarter targets, deliverables by month, scorecards agreed.'],
@@ -30,8 +30,8 @@ export function PlanCalendar() {
       <div className="tile"><div className="tv">Q{currentQ(db)}</div><div className="tl">Current quarter</div></div>
     </div>
     <div className="tw"><table className="t"><thead><tr><th>Step</th><th>When</th><th>Who</th><th>What</th></tr></thead><tbody>{steps.map(s => <tr key={s[0]}><td><b>{s[0]}</b></td><td>{s[1]}</td><td>{s[2]}</td><td>{s[3]}</td></tr>)}</tbody></table></div>
-    <h2 style={{ margin: '18px 0 8px' }}>Fiscal months {fy}</h2>
-    <div className="tw"><table className="t"><thead><tr>{MONTHS.map(m => <th key={m}>{m}</th>)}</tr></thead><tbody><tr>{MONTHS.map((m, i) => <td key={m}>{ymd(monthStart(fy, i + 1)).slice(5)}</td>)}</tr></tbody></table></div>
+    <h2 style={{ margin: '18px 0 8px' }}>Fiscal months {fyLabel(fy)}</h2>
+    <div className="tw"><table className="t"><thead><tr>{MONTHS.map(m => <th key={m}>{m}</th>)}</tr></thead><tbody><tr>{MONTHS.map((m, i) => <td key={m} title={gregTip(ymd(monthStart(fy, i + 1)))}>Starts {etDate(ymd(monthStart(fy, i + 1)))}{i === 1 ? ' (with Pagume)' : ''}</td>)}</tr></tbody></table></div>
   </Page>;
 }
 

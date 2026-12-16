@@ -45,7 +45,7 @@ export function ActivityProgress() {
   const owner = (id: string) => byId(db.positions, id)?.holder_name || '—';
   const cols = scope === 'team' && lead ? 7 : 6;
   const future = m > curMonth();
-  const when = view === 'month' ? MONTHS[m - 1] : `Jul–${MONTHS[m - 1]}`;
+  const when = view === 'month' ? MONTHS[m - 1] : `Hamle–${MONTHS[m - 1]}`;
   return <Page title="Activity progress" desc="Your annual activities from the operating plan: what was planned and what was achieved, by month or for the year so far."
     help={<><p><b>This month</b> lists only the activities planned (or recorded) in the month you pick, with that month's plan and achievement. <b>Year to date</b> adds up everything planned from Hamle to that month, so an activity planned only in Hamle still appears in Meskerem with its Hamle result.</p>
       <p><b>Recording achievement:</b> open an activity (click its row) and type what was achieved in the month, or use the box in the <i>Achieved</i> column in the month view. The owner of the activity and the unit's planners can record it. A month that has not started cannot be recorded.</p>
