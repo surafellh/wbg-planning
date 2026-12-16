@@ -64,7 +64,7 @@ export function OurStrategy() {
 
 /** The strategic plan everyone can read — the whole of it: the Group's vision, mission, values, all pillars and goals, and the unit's own plan. */
 export function StrategicPlan() {
-  const { db, me, can, unit: selUnit } = useData(); const { t } = useTerms(); const [p, setP] = usePeriod(); const [showUnits, setShowUnits] = useState(true); const [view, setView] = useState<'group' | 'unit'>(() => new URLSearchParams(location.search).get('view') === 'unit' ? 'unit' : 'group'); const [ed, setEd] = useState(false); if (!db || !me) return null;
+  const { db, me, can, unit: selUnit } = useData(); const { t } = useTerms(); const [p, setP] = usePeriod(); const [view, setView] = useState<'group' | 'unit' | 'all'>(() => { const v = new URLSearchParams(location.search).get('view'); return v === 'unit' ? 'unit' : v === 'all' ? 'all' : 'group'; }); const [ed, setEd] = useState(false); if (!db || !me) return null;
   const uid = can('seeGroup') && selUnit ? selUnit : me.unit_id;
   const group = db.org_units.find(x => x.kind === 'group'); const unit = byId(db.org_units, uid);
   const gst = db.strategy_statements.find(s => s.unit_id === group?.id); const ust = db.strategy_statements.find(s => s.unit_id === uid);
@@ -75,15 +75,13 @@ export function StrategicPlan() {
     <div className="lcard" style={{ marginTop: 10 }}><h4>Core values</h4>{(st?.values || []).length ? <div className="vals">{st!.values.map((v: Row) => <div key={v.name}><b>{v.name}</b>{v.text && <span className="note">{v.text}</span>}</div>)}</div> : <p className="note">Not entered yet — Studio → Strategy builder → Edit vision, mission and values.</p>}</div></>;
   return <div className="light wide">
     <div className="lhead"><div><h1>Strategic plan</h1><p>{view === 'group' ? `Wagwago Business Group${gst?.period ? ' · ' + gst.period : ''}` : `${unit?.name}${ust?.period ? ' · ' + ust.period : ''}`} — where we are going.<HowItWorks><h3>What this page is for</h3><p>The whole strategic plan: the <b>Group</b> vision, mission and core values, all its <b>pillars</b> and <b>strategic goals</b>; and your unit's own plan, with the Group goals each unit goal serves. Goals your unit serves are marked. Every objective in the app delivers one of these goals. Group Strategy maintains it in Studio → Strategy builder.</p></HowItWorks></p></div>
-      <div className="row">{view === 'unit' && <UnitPicker />}<Seg value={view} options={[['group', 'Group strategic plan'], ['unit', can('seeGroup') ? 'Unit plan' : unit?.name || 'Our unit']]} onChange={setView} /><PeriodPicker value={p} onChange={setP} /></div></div>
-    {view === 'group' ? <>
+      <div className="row">{view === 'unit' && <UnitPicker />}<Seg value={view} options={[['group', 'Group strategic plan'], ['all', 'All units together'], ['unit', can('seeGroup') ? 'Unit plan' : unit?.name || 'Our unit']]} onChange={setView} /><PeriodPicker value={p} onChange={setP} /></div></div>
+    {view === 'all' ? <AllUnitsPlan p={p} /> : view === 'group' ? <>
       <Ident st={gst} who="Group" />
-      <section className="lsec"><h3>{db.group_pillars.length} {t('pillar', true).toLowerCase()} and {db.group_goals.length} {t('goal', true).toLowerCase()}<span className="sp" /><label className="mini" style={{ fontWeight: 400 }}><input type="checkbox" checked={showUnits} onChange={e => setShowUnits(e.target.checked)} /> Show every unit's goals under each Group goal</label></h3>
-        <div className={showUnits ? 'pilgrid wide' : 'pilgrid'}>{db.group_pillars.slice().sort((a, b) => a.sort - b.sort).map(pil => <div key={pil.id} className="pilcard"><div className="ph"><b>{pil.code} · {pil.name}</b></div>{pil.description && <div className="note">{pil.description}</div>}
+      <section className="lsec"><h3>{db.group_pillars.length} {t('pillar', true).toLowerCase()} and {db.group_goals.length} {t('goal', true).toLowerCase()}</h3>
+        <div className="pilgrid">{db.group_pillars.slice().sort((a, b) => a.sort - b.sort).map(pil => <div key={pil.id} className="pilcard"><div className="ph"><b>{pil.code} · {pil.name}</b></div>{pil.description && <div className="note">{pil.description}</div>}
           {db.group_goals.filter(g => g.pillar_id === pil.id).sort((a, b) => (a.code || '').localeCompare(b.code || '', undefined, { numeric: true })).map(g => { const units = db.unit_goals.filter(u => u.group_goal_id === g.id).map(u => byId(db.org_units, u.unit_id)?.name).filter(Boolean);
-            const ugs = db.unit_goals.filter(u => u.group_goal_id === g.id).sort((x, y) => String(byId(db.org_units, x.unit_id)?.name || '').localeCompare(String(byId(db.org_units, y.unit_id)?.name || '')) || String(x.code || '').localeCompare(String(y.code || ''), undefined, { numeric: true }));
-            return <div key={g.id} className="lg"><div className="row"><span style={{ flex: 1 }}><b>{g.code}</b> {g.name}{!showUnits && units.length > 0 && <div className="mini">served by {Array.from(new Set(units)).join(', ')}</div>}</span>{served.has(g.id) && <Pill tone="good">we serve this</Pill>}</div>
-              {showUnits && (ugs.length ? <div className="ugl">{ugs.map(u => <div key={u.id} className="ugi"><span className="ugu">{byId(db.org_units, u.unit_id)?.name || 'Unit'}</span><span className="ugt">{u.code && <b>{u.code}</b>} {u.name}</span></div>)}</div> : <div className="mini note ugl">No unit has taken this goal on yet.</div>)}</div>; })}</div>)}</div></section></>
+            return <div key={g.id} className="lg row"><span style={{ flex: 1 }}>{g.code} {g.name}{units.length > 0 && <div className="mini">served by {Array.from(new Set(units)).join(', ')}</div>}</span>{served.has(g.id) && <Pill tone="good">we serve this</Pill>}</div>; })}</div>)}</div></section></>
     : <>
       <Ident st={ust || gst} who={ust ? (unit?.name || 'Unit') : 'Group'} />
       {!ust && <p className="note">{unit?.name} uses the Group vision and mission{unit?.unit_type === 'function' ? ' — it is a corporate function working to the Group strategy' : ''}.</p>}
@@ -141,3 +139,21 @@ export function MyInsights() {
   </div>;
 }
 export type { Period };
+
+/** Every unit's goals side by side: pillar → Group goal → each unit's own goal, with the unit named. */
+function AllUnitsPlan({ p }: { p: any }) {
+  const { db, me, can } = useData(); const [q, setQ] = useState(''); if (!db || !me) return null;
+  const all = can('seeGroup'); const ql = q.trim().toLowerCase();
+  const uname = (id: any) => byId(db.org_units, id)?.name || 'Unit';
+  const rows = (gid: string) => db.unit_goals.filter(u => u.group_goal_id === gid && (all || u.unit_id === me.unit_id)).filter(u => !ql || (uname(u.unit_id) + ' ' + (u.code || '') + ' ' + u.name).toLowerCase().includes(ql)).sort((a, b) => uname(a.unit_id).localeCompare(uname(b.unit_id)) || String(a.code || '').localeCompare(String(b.code || ''), undefined, { numeric: true }));
+  const orphan = db.unit_goals.filter(u => !u.group_goal_id && (all || u.unit_id === me.unit_id));
+  return <section className="lsec"><h3>Every unit's goals under each Group goal<span className="sp" /><input className="inp" style={{ maxWidth: 220 }} placeholder="Find a unit or goal" value={q} onChange={e => setQ(e.target.value)} /></h3>
+    {db.group_pillars.slice().sort((a, b) => a.sort - b.sort).map(pil => <div key={pil.id} className="card" style={{ marginBottom: 12 }}>
+      <div className="row"><b>{pil.code} · {pil.name}</b></div>
+      {db.group_goals.filter(g => g.pillar_id === pil.id).sort((a, b) => (a.code || '').localeCompare(b.code || '', undefined, { numeric: true })).map(g => { const r = rows(g.id); if (ql && !r.length) return null;
+        return <div key={g.id} style={{ marginTop: 10 }}><div><b>{g.code}</b> {g.name} <span className="mini">· {r.length} {r.length === 1 ? 'unit goal' : 'unit goals'}</span></div>
+          {r.length ? <table className="tbl" style={{ marginTop: 4 }}><tbody>{r.map(u => <tr key={u.id}><td style={{ width: 230, fontWeight: 700, verticalAlign: 'top' }}>{uname(u.unit_id)}</td><td>{u.code && <b>{u.code} </b>}{u.name}</td></tr>)}</tbody></table> : <div className="mini note">No unit has taken this goal on yet.</div>}</div>; })}
+    </div>)}
+    {orphan.length > 0 && !ql && <div className="card"><b>Unit goals not linked to a Group goal</b><table className="tbl" style={{ marginTop: 4 }}><tbody>{orphan.map(u => <tr key={u.id}><td style={{ width: 230, fontWeight: 700 }}>{uname(u.unit_id)}</td><td>{u.code && <b>{u.code} </b>}{u.name}</td></tr>)}</tbody></table></div>}
+  </section>;
+}
