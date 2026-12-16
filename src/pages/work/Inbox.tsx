@@ -1,5 +1,5 @@
 /* WORK WINDOW — Inbox (managers): everything waiting for a decision, in one list. Me: my result and scorecard. Today: the start page. */
-import { SportCard } from '../../lib/sport';
+import { HappyCard, SportCard } from '../../lib/sport';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useData, useSave, useTerms, byId, posName, notifyPositions, managerOf, canEnterActuals, moduleOn, type DB, type Row } from '../../lib/data';
@@ -209,6 +209,7 @@ export function Today() {
       <Link to="/strategy" className="ltile"><small>{role !== 'employee' && scopeOrgs.size > 1 ? `${byId(db.org_units, me.org_unit_id)?.name} and below` : byId(db.org_units, me.org_unit_id)?.name} · {t('key_result', true).toLowerCase()}</small><b>{deptKrs.length ? (onT + off ? `${onT} on track · ${off} off track` : `${deptKrs.length} ${t('key_result', true).toLowerCase()} · no update yet`) : `No ${t('key_result', true).toLowerCase()} of its own`}</b><span>How we are doing →</span></Link>
       <Link to="/plan?tab=deliverables" className="ltile"><small>{MONTHS[curMonth() - 1]} {t('deliverable', true).toLowerCase()}</small><b>{dels.length ? `${dels.filter(d => d.status === 'accepted').length} of ${dels.length} accepted` : 'None this month'}</b><span>Open →</span></Link>
     </div>
+    <HappyCard />
     <SportCard />
     <section className="lsec"><h3>My checklist · {open.length ? `${open.length} to do` : 'all done'}</h3><div className="lcard checklist">
       {steps.map((s, i) => <Link key={i} to={s.to} className={'todoitem' + (s.done ? ' ok' : s.done === false ? ' todo' : '')}><span className="tick">{s.done ? '✓' : s.done === false ? '○' : '–'}</span><span style={{ flex: 1 }}><b>{s.label}</b><div className="mini">{s.detail}</div></span>{s.who && <span className="mini">{s.who}</span>}<span className="mini">→</span></Link>)}</div></section>

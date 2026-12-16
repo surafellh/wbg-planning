@@ -34,6 +34,32 @@ function until(now: Date, s: { h: number; m: number }) {
   return d >= 60 ? `in ${Math.floor(d / 60)} h ${d % 60 ? (d % 60) + ' min' : ''}`.trim() : `in ${d} min`;
 }
 
+/** Happiness messages, one per day for everyone (same message for the whole group on a given day). */
+export const HAPPY = [
+  'Your health is your first job. Protect it, and everything else gets easier.',
+  'Five minutes of movement twice a day becomes a habit — and a habit becomes a healthier you.',
+  'Love the work you do, and do it well. Pride in small things is the start of big things.',
+  'Smile at a colleague today. Happiness grows when it is shared.',
+  'Rest your eyes, breathe deeply, drink water. Taking care of yourself is not a break from work — it is part of it.',
+  'Celebrate one small win today, yours or a teammate\'s.',
+  'A happy life is built one good day at a time. Make today one of them.',
+  'Stand up, stretch, walk a little. Your body carries you every day — thank it.',
+  'Be kind to yourself when things are hard. Progress, not perfection.',
+  'Enjoy the people around you. A good team makes every day lighter.',
+  'Do what you love, and love what you do. That is how work becomes meaningful.',
+  'Make exercise like brushing your teeth — something you simply do every day.',
+  'Go home with energy for your family. Balance is part of success.',
+  'Say thank you to someone today. Gratitude makes both of you happier.',
+];
+export function happyToday(d = new Date()) { const day = Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 86400000); return HAPPY[((day % HAPPY.length) + HAPPY.length) % HAPPY.length]; }
+
+/** Happiness message card, always on the Today page. */
+export function HappyCard() {
+  const now = useNow();
+  return <section className="lsec"><h3>Today's happiness message</h3>
+    <div className="lcard row" style={{ gap: 16, alignItems: 'center' }}><span style={{ fontSize: 30 }} aria-hidden>😊</span><b style={{ flex: 1, fontSize: 16 }}>{happyToday(now)}</b></div></section>;
+}
+
 /** Card on the Today page. */
 export function SportCard() {
   const now = useNow(); const on = current(now); const nx = next(now);
@@ -56,6 +82,6 @@ export function SportBanner() {
   if (!on || closed === key) return null;
   const close = () => { setClosed(key); try { sessionStorage.setItem(key, '1'); } catch { /* storage not available */ } };
   return <div className="banner" role="status" style={{ margin: '12px 28px 0' }}>
-    🏃 <b>Sport time ({label(on)})</b> — take {SPORT_MINUTES} minutes: stand up, stretch and rest your eyes. <button className="btn sm" onClick={close}>Done</button>
+    🏃 <b>Sport time ({label(on)})</b> — take {SPORT_MINUTES} minutes: stand up, stretch and rest your eyes. <i>{happyToday(now)}</i> <button className="btn sm" onClick={close}>Done</button>
   </div>;
 }
