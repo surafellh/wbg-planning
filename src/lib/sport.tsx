@@ -78,6 +78,30 @@ export function HappyPopup() {
     </div></div>;
 }
 
+/** Short lessons on how we plan — one per day on Today, and alternating with jokes in the corner card. */
+export const LESSONS: { t: string; b: string }[] = [
+  { t: 'What is strategy?', b: 'Strategy is our choice of where we want to go and how we will win — and also what we will NOT do. It tells everyone which work matters most.' },
+  { t: 'What is planning?', b: 'Planning turns strategy into action: who does what, by when, with which resources. A goal without a plan is only a wish.' },
+  { t: 'Plan your own day', b: 'Every one of us should plan our own daily activities. Take 5 minutes in the morning: list your top 3 tasks, link them to your weekly plan, and start with the most important one.' },
+  { t: 'What is an OKR?', b: 'OKR means Objectives and Key Results. The Objective says WHAT we want to achieve; the Key Results are 2–5 measurable results that show HOW we know we got there.' },
+  { t: 'What is a KPI?', b: 'A KPI (Key Performance Indicator) is a number we watch regularly to see if work is healthy — like time to recruit, on-time reports or monthly sales.' },
+  { t: 'OKR or KPI?', b: 'A KPI tells us how things are running today. An OKR is a push to improve something important. When a KPI looks bad, an OKR can be set to fix it.' },
+  { t: 'From strategy to your day', b: 'Group strategy → unit OKRs → your OKRs → monthly deliverables → weekly plan → today\'s tasks. Every small task you finish moves the whole Group forward.' },
+  { t: 'A good Key Result', b: 'A good Key Result is a number with a deadline: "Recruit within 35 days on average by June" — not "improve recruitment".' },
+  { t: 'Plan the week on Friday', b: 'Update your weekly plan on Friday and your progress on Saturday. A clear plan on Monday morning saves hours during the week.' },
+  { t: 'Why measure?', b: 'What gets measured gets managed. Updating your progress on time helps your team see problems early and help you.' },
+  { t: 'Focus', b: 'Strategy is also saying no. If everything is a priority, nothing is. Pick your top 3 for today and finish them.' },
+  { t: 'Your result counts', b: 'Your performance is 70% OKR achievement and 30% behaviour (360°). Plan well, deliver on time, and help your colleagues.' },
+];
+export function lessonToday(d = new Date()) { const day = Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 86400000); return LESSONS[((day % LESSONS.length) + LESSONS.length) % LESSONS.length]; }
+
+/** Lesson of the day on the Today page. */
+export function LessonCard() {
+  const now = useNow(); const l = lessonToday(now);
+  return <section className="lsec"><h3>Learn with us · {l.t}</h3>
+    <div className="lcard row" style={{ gap: 16, alignItems: 'center' }}><span style={{ fontSize: 30 }} aria-hidden>📘</span><span style={{ flex: 1 }}><b style={{ fontSize: 15 }}>{l.b}</b><div className="mini">— Corporate Strategy Office</div></span></div></section>;
+}
+
 /** Short, clean jokes from the CHO — a smile every few hours. */
 export const JOKES = [
   'Why did the spreadsheet go to therapy? It had too many issues it couldn\'t cell-ve.',
@@ -111,14 +135,19 @@ export function JokeToast() {
     let last = 0; try { last = Number(localStorage.getItem('cho-joke-last') || 0); } catch { /* storage not available */ }
     if (!last) { last = now.getTime() - (JOKE_EVERY_MIN - JOKE_FIRST_MIN) * 60000; try { localStorage.setItem('cho-joke-last', String(last)); } catch { /* */ } }
     if (now.getTime() - last < JOKE_EVERY_MIN * 60000) return;
-    let i = 0; try { i = Number(localStorage.getItem('cho-joke-i') || 0); localStorage.setItem('cho-joke-i', String(i + 1)); localStorage.setItem('cho-joke-last', String(now.getTime())); } catch { i = Math.floor(Math.random() * JOKES.length); }
-    setJoke(JOKES[i % JOKES.length]);
+    let i = 0; try { i = Number(localStorage.getItem('cho-joke-i') || 0); localStorage.setItem('cho-joke-i', String(i + 1)); localStorage.setItem('cho-joke-last', String(now.getTime())); } catch { i = Math.floor(Math.random() * JOKES.length * 2); }
+    setJoke(i % 2 === 0 ? 'J' + JOKES[(i / 2) % JOKES.length] : 'L' + (Math.floor(i / 2) % LESSONS.length));
   }, [now, joke]);
   if (!joke) return null;
   return <div role="status" className="lcard" style={{ position: 'fixed', right: 18, bottom: 18, zIndex: 60, width: 'min(340px, calc(100vw - 36px))', boxShadow: '0 12px 40px rgba(0,0,0,.22)', borderColor: 'var(--accent)' }}>
-    <div className="mini" style={{ fontWeight: 700, letterSpacing: '.04em', textTransform: 'uppercase', marginBottom: 6 }}>😄 Smile break · from your CHO</div>
-    <p style={{ margin: '0 0 12px', fontWeight: 600, lineHeight: 1.4 }}>{joke}</p>
-    <button className="btn sm pri" onClick={() => setJoke(null)}>Ha ha 😄</button>
+    {joke[0] === 'J' ? <>
+      <div className="mini" style={{ fontWeight: 700, letterSpacing: '.04em', textTransform: 'uppercase', marginBottom: 6 }}>😄 Smile break · from your CHO</div>
+      <p style={{ margin: '0 0 12px', fontWeight: 600, lineHeight: 1.4 }}>{joke.slice(1)}</p>
+      <button className="btn sm pri" onClick={() => setJoke(null)}>Ha ha 😄</button></> : <>
+      <div className="mini" style={{ fontWeight: 700, letterSpacing: '.04em', textTransform: 'uppercase', marginBottom: 6 }}>📘 {LESSONS[Number(joke.slice(1))].t}</div>
+      <p style={{ margin: '0 0 6px', fontWeight: 600, lineHeight: 1.4 }}>{LESSONS[Number(joke.slice(1))].b}</p>
+      <p className="mini" style={{ margin: '0 0 12px' }}>— Corporate Strategy Office</p>
+      <button className="btn sm pri" onClick={() => setJoke(null)}>Got it 👍</button></>}
   </div>;
 }
 
