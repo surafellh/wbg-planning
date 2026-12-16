@@ -1,0 +1,1 @@
+-- 058_delete_position: delete_position(pid) RPC, group admin only, refuses linked or work-owning positions; applied in the database
