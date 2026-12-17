@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { useData, byId, type DB, type Row } from '../lib/data';
-import { orgScore, orgScoreOwn, personResult, krState, pct, money, planBy, actualBy, lastActualMonth, krsOf, weekStart, ymd, MONTHS, bandOf, currentPeriod, periodLabel, workStats, delivScore, subtreeIds, curMonth, incomeStatement, cashFlow, sum, IS_KEY, linesOf, type Period } from '../lib/calc';
+import { orgScore, orgScoreOwn, personResult, krState, pct, money, planBy, actualBy, lastActualMonth, krsOf, weekStart, ymd, MONTHS, bandOf, currentPeriod, periodLabel, workStats, delivScore, subtreeIds, curMonth, incomeStatement, cashFlow, sum, IS_KEY, linesOf, isAccepted, isPlanActivity, ontimePeriods, activityIn, type Period } from '../lib/calc';
 import { Page, UnitPicker, Pill, Bar, Ring, BarChart, LineChart, StatusStack, usePeriod, PeriodPicker, StatePill, Seg } from '../lib/ui';
 import { planStatus } from './OkrPlan';
 import { openRescope } from './AnnualPlan';
@@ -87,6 +87,24 @@ export function Operational({ db, unit: unit0, p }: { db: DB; unit: string; p: P
     <div className="drill"><div><h4>OKR score by month</h4><LineChart labels={MONTHS.slice(0, curMonth())} series={[{ name: 'Score', values: trend.map(v => v == null ? null : v * 100), color: 'var(--accent)' }]} fmtY={v => Math.round(v) + '%'} height={150} /></div>
       <div><h4>Off track — {periodLabel(p)}</h4>{behind.length ? behind.map(({ k, s }) => <div key={k.id} className="lg row"><span style={{ flex: 1 }}>{k.title}<div className="mini">{byId(db.objectives, k.objective_id)?.text}</div></span><Bar p={s.progress} /><StatePill s={s} /></div>) : <p className="note">Nothing off track.</p>}</div></div>
     <ByDepartment db={db} unit={unit} p={p} />
+    <Overdue db={db} pos={pos} nav={nav} />
+  </div>;
+}
+
+
+/** Everything that is past its time and not yet done: deliverables of earlier months not accepted, activities behind plan in earlier months, missed on-time tasks. */
+function Overdue({ db, pos, nav }: { db: DB; pos: Set<string>; nav: (to: string) => void }) {
+  const [tab, setTab] = useState<'d' | 'a' | 't'>('d'); const cm = curMonth(); const nameOf = (id: string) => db.positions.find(x => x.id === id)?.holder_name || 'Vacant';
+  const dels = db.deliverables.filter(d => pos.has(d.owner_position_id) && d.month < cm && !['removed', 'transferred'].includes(d.status) && !isAccepted(db, d)).sort((a, b) => a.month - b.month);
+  const acts = db.activity_plan_lines.filter(a => pos.has(a.owner_position_id) && a.key_result_id && isPlanActivity(a) && cm > 1).map(a => ({ a, r: activityIn(a, Array.from({ length: cm - 1 }, (_, i) => i + 1)) })).filter(x => x.r.pct != null && x.r.pct < 0.8).sort((x, y) => (x.r.pct as number) - (y.r.pct as number));
+  const tasks = (db.ontime_tasks || []).filter(t => t.active !== false && pos.has(t.owner_position_id)).flatMap(t => ontimePeriods(db, t).filter(x => x.status === 'missing').map(x => ({ t, x }))).sort((a, b) => a.x.deadline.getTime() - b.x.deadline.getTime());
+  const n = dels.length + acts.length + tasks.length;
+  return <div className="card" style={{ marginTop: 12 }}><div className="row"><h2 style={{ flex: 1 }}>Overdue{n ? ` · ${n}` : ''}</h2><Seg value={tab} options={[['d', `Deliverables ${dels.length}`], ['a', `Activities behind ${acts.length}`], ['t', `On-time tasks missed ${tasks.length}`]]} onChange={v => setTab(v as 'd' | 'a' | 't')} /></div>
+    <p className="mini">Hint: only earlier months count. A deliverable is overdue until it is accepted; an activity is behind when it reached less than 80% of its plan for the months already past; a task is missed when its deadline passed with no submission.</p>
+    {tab === 'd' && (dels.length ? dels.slice(0, 30).map(d => <div key={d.id} className="lg row click" onClick={() => nav('/plan?tab=deliverables')}><span style={{ flex: 1 }}>{d.title}<div className="mini">{nameOf(d.owner_position_id)} · {MONTHS[d.month - 1]} · {d.status}</div></span><Pill tone="bad">{cm - d.month} mo late</Pill></div>) : <p className="note">No overdue deliverables.</p>)}
+    {tab === 'a' && (acts.length ? acts.slice(0, 30).map(({ a, r }) => <div key={a.id} className="lg row click" onClick={() => nav('/activities')}><span style={{ flex: 1 }}>{a.name}<div className="mini">{nameOf(a.owner_position_id)}</div></span><Bar p={r.pct} /><Pill tone={(r.pct as number) < 0.5 ? 'bad' : 'warn'}>{pct(r.pct)}</Pill></div>) : <p className="note">No activity is behind plan.</p>)}
+    {tab === 't' && (tasks.length ? tasks.slice(0, 30).map(({ t, x }) => <div key={t.id + x.key} className="lg row click" onClick={() => nav('/ontime')}><span style={{ flex: 1 }}>{t.title || t.name}<div className="mini">{nameOf(t.owner_position_id)} · {x.label}</div></span><Pill tone="bad">due {ymd(x.deadline).slice(5)}</Pill></div>) : <p className="note">No missed on-time tasks.</p>)}
+    {n > 30 && <p className="mini">Showing the first 30 of each list.</p>}
   </div>;
 }
 
