@@ -70,3 +70,31 @@ export function FileViewer({ file, onClose }: { file: Row; onClose: () => void }
     <div className="row end">{url && <a className="btn" href={url} target="_blank" rel="noreferrer" download={file.name}>Download</a>}<button className="btn pri" onClick={onClose}>Close</button></div>
   </Modal>;
 }
+
+/** Evidence for an activity's achievement: one file per activity per planned month, at most 5 MB. */
+export const ACT_EVIDENCE = { maxBytes: 5 * 1024 * 1024, accept: '.pdf,.png,.jpg,.jpeg,.gif,.webp,.docx,.doc,.xlsx,.xls,.csv,.pptx,.ppt,.txt' };
+export function ActivityEvidence({ activity, month, planned, canEdit }: { activity: Row; month: number; planned: boolean; canEdit: boolean }) {
+  const { db } = useData(); const save = useSave(); const [view, setView] = useState<Row | null>(null); const [err, setErr] = useState<string | null>(null); const [busy, setBusy] = useState(false);
+  if (!db) return null;
+  const f = db.activity_evidence.find(x => x.activity_id === activity.id && x.month === month);
+  if (!planned && !f) return <span className="mini">—</span>;
+  async function add(file: File | undefined) {
+    if (!file) return; setErr(null);
+    if (file.size > ACT_EVIDENCE.maxBytes) { setErr(`${file.name} is ${mb(file.size)}; the limit is 5 MB.`); return; }
+    if (db!.activity_evidence.some(x => x.activity_id === activity.id && x.month === month)) { setErr('This month already has a file. Remove it first to upload another.'); return; }
+    setBusy(true);
+    const path = `${activity.unit_id || 'x'}/act-${activity.id}/${month}-${crypto.randomUUID()}-${file.name.replace(/[^\w.\- ]+/g, '_')}`;
+    const up = await sb.storage.from('evidence').upload(path, file, { contentType: file.type || undefined, upsert: false });
+    if (up.error) { setBusy(false); setErr(`${file.name}: ${up.error.message}`); return; }
+    await save(async () => { const r = await sb.from('activity_evidence').insert({ activity_id: activity.id, month, owner_position_id: activity.owner_position_id, path, name: file.name, size: file.size, mime: file.type || null }); if (r.error) await sb.storage.from('evidence').remove([path]); return r; }, ['activity_evidence'], 'Evidence added');
+    setBusy(false);
+  }
+  async function del() { if (!f || !confirm(`Remove ${f.name}?`)) return; await sb.storage.from('evidence').remove([f.path]); await save(() => sb.from('activity_evidence').delete().eq('id', f.id), ['activity_evidence'], 'Evidence removed'); }
+  return <span className="fchips" onClick={e => e.stopPropagation()}>
+    {f ? <span className="fchip"><button className="linkbtn" onClick={() => setView(f)} data-tip={`${f.name} · ${mb(Number(f.size))} — click to view`}>📎 {f.name.length > 14 ? f.name.slice(0, 12) + '…' : f.name}</button>{canEdit && <button className="xdel" onClick={del} title="Remove">×</button>}</span>
+      : canEdit ? <label className="btn sm" data-tip="Add one evidence file for this month (max 5 MB)">{busy ? 'Uploading…' : '📎 Add'}<input type="file" hidden accept={ACT_EVIDENCE.accept} disabled={busy} onChange={e => { add(e.target.files?.[0]); e.target.value = ''; }} /></label>
+      : <span className="mini">—</span>}
+    {err && <span className="mini" style={{ color: 'var(--bad)' }}>{err}</span>}
+    {view && <FileViewer file={view} onClose={() => setView(null)} />}
+  </span>;
+}
