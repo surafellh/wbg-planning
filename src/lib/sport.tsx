@@ -166,25 +166,35 @@ export function useDailyQuestions(): DQ[] {
   return interleave(out);
 }
 
-/** Lesson of the day + question of the day on the Today page. */
+/** Lesson of the day + three questions of the day on the Today page. */
+export const DQ_PER_DAY = 3;
 export function LessonCard() {
   const now = useNow(); const l = lessonToday(now); const qs = useDailyQuestions();
   const day = Math.floor(new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 86400000);
-  const q = qs[((day % qs.length) + qs.length) % qs.length]; const key = 'dq-' + now.toDateString();
-  const [pick, setPick] = useState<number | null>(() => { try { const v = localStorage.getItem(key); return v == null ? null : Number(v); } catch { return null; } });
+  const today = Array.from({ length: DQ_PER_DAY }, (_, k) => qs[(((day * DQ_PER_DAY + k) % qs.length) + qs.length) % qs.length]);
+  const key = (k: number) => `dq-${now.toDateString()}-${k}`;
+  const [picks, setPicks] = useState<(number | null)[]>(() => today.map((_, k) => { try { const v = localStorage.getItem(key(k)); return v == null ? null : Number(v); } catch { return null; } }));
   const [streak, setStreak] = useState<number>(() => { try { return Number(localStorage.getItem('dq-streak') || 0); } catch { return 0; } });
-  const answer = (i: number) => { if (pick != null) return; setPick(i); const ok = i === q.a;
-    try { localStorage.setItem(key, String(i)); const y = new Date(now); y.setDate(y.getDate() - 1); const cont = localStorage.getItem('dq-last-ok') === y.toDateString();
-      const n = ok ? (cont ? streak + 1 : 1) : 0; setStreak(n); localStorage.setItem('dq-streak', String(n)); if (ok) localStorage.setItem('dq-last-ok', now.toDateString()); } catch { /* storage not available */ } };
-  return <section className="lsec"><h3>Learn with us · question of the day</h3>
+  const answer = (k: number, i: number) => { if (picks[k] != null) return; const next = picks.map((v, j) => j === k ? i : v); setPicks(next);
+    try { localStorage.setItem(key(k), String(i));
+      if (next.every(v => v != null)) { const y = new Date(now); y.setDate(y.getDate() - 1); const cont = localStorage.getItem('dq-last-done') === y.toDateString();
+        const n = cont ? streak + 1 : 1; setStreak(n); localStorage.setItem('dq-streak', String(n)); localStorage.setItem('dq-last-done', now.toDateString()); } } catch { /* storage not available */ } };
+  const done = picks.filter(v => v != null).length; const right = today.filter((q, k) => picks[k] === q.a).length;
+  return <section className="lsec"><h3>Learn with us · {DQ_PER_DAY} questions of the day</h3>
     <div className="lcard">
-      <div className="row" style={{ gap: 10, alignItems: 'center', marginBottom: 8 }}><span style={{ fontSize: 26 }} aria-hidden>🧠</span><span className="mini" style={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em' }}>{q.topic}</span><span style={{ flex: 1 }} />{streak > 1 && <span className="mini">🔥 {streak} days in a row</span>}</div>
-      <b style={{ fontSize: 16, display: 'block', marginBottom: 10 }}>{q.q}</b>
-      <div style={{ display: 'grid', gap: 8 }}>{q.o.map((t, i) => { const right = pick != null && i === q.a, wrong = pick === i && i !== q.a;
-        return <button key={i} className="btn" disabled={pick != null} onClick={() => answer(i)} style={{ textAlign: 'left', justifyContent: 'flex-start', whiteSpace: 'normal', height: 'auto', padding: '8px 12px', opacity: 1, ...(right ? { background: '#dff2e8', borderColor: '#1d7f55', color: '#1d7f55', fontWeight: 700 } : wrong ? { background: '#fbe1db', borderColor: '#b63a26', color: '#b63a26' } : {}) }}>{right ? '✓ ' : wrong ? '✕ ' : ''}{t}</button>; })}</div>
-      {pick != null && <p style={{ margin: '10px 0 0' }}><b>{pick === q.a ? 'Correct! 🎉 ' : 'Not quite. '}</b>{q.why}</p>}
-      {pick == null && <p className="mini" style={{ margin: '8px 0 0' }}>Tap your answer. A new question comes every day.</p>}
-      <div style={{ borderTop: '1px solid var(--line)', marginTop: 12, paddingTop: 10 }} className="row"><span aria-hidden style={{ fontSize: 20 }}>📘</span><span style={{ flex: 1 }}><b>{l.t}:</b> {l.b}</span></div>
+      <div className="row" style={{ gap: 10, alignItems: 'center', marginBottom: 6 }}><span style={{ fontSize: 26 }} aria-hidden>🧠</span>
+        <b style={{ flex: 1 }}>{done < DQ_PER_DAY ? `Answered ${done} of ${DQ_PER_DAY}` : `Today: ${right} of ${DQ_PER_DAY} correct${right === DQ_PER_DAY ? ' — excellent! 🎉' : ''}`}</b>
+        {streak > 1 && <span className="mini">🔥 {streak} days in a row</span>}</div>
+      {today.map((q, k) => { const pick = picks[k];
+        return <div key={k} style={{ borderTop: k ? '1px solid var(--line)' : undefined, paddingTop: k ? 12 : 4, marginTop: k ? 12 : 0 }}>
+          <div className="mini" style={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em', marginBottom: 4 }}>Question {k + 1} · {q.topic}</div>
+          <b style={{ fontSize: 16, display: 'block', marginBottom: 8 }}>{q.q}</b>
+          <div style={{ display: 'grid', gap: 8 }}>{q.o.map((t, i) => { const ok = pick != null && i === q.a, bad = pick === i && i !== q.a;
+            return <button key={i} className="btn" disabled={pick != null} onClick={() => answer(k, i)} style={{ textAlign: 'left', justifyContent: 'flex-start', whiteSpace: 'normal', height: 'auto', padding: '8px 12px', opacity: 1, ...(ok ? { background: '#dff2e8', borderColor: '#1d7f55', color: '#1d7f55', fontWeight: 700 } : bad ? { background: '#fbe1db', borderColor: '#b63a26', color: '#b63a26' } : {}) }}>{ok ? '✓ ' : bad ? '✕ ' : ''}{t}</button>; })}</div>
+          {pick != null && <p style={{ margin: '8px 0 0' }}><b>{pick === q.a ? 'Correct! ' : 'Not quite. '}</b>{q.why}</p>}
+        </div>; })}
+      {done === 0 && <p className="mini" style={{ margin: '10px 0 0' }}>Tap your answers. New questions come every day.</p>}
+      <div style={{ borderTop: '1px solid var(--line)', marginTop: 14, paddingTop: 10 }} className="row"><span aria-hidden style={{ fontSize: 20 }}>📘</span><span style={{ flex: 1 }}><b>{l.t}:</b> {l.b}</span></div>
       <div className="mini" style={{ marginTop: 6 }}>— Corporate Strategy Office</div>
     </div></section>;
 }
