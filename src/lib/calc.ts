@@ -103,6 +103,24 @@ export function uniqueKrs(db: DB, krs: any[]) { const lvl = new Map(db.objective
 /** In a person's own view: their personal objectives, or, if they have none yet, the organisational ones they own. Never both. */
 export const personalOnly = (objs: any[]) => objs.some(o => o.level === 'individual') ? objs.filter(o => o.level === 'individual') : objs;
 export const liveObj = (o: Row) => o.status !== 'Archived' && (o.state || 'active') === 'active';
+/** A key result that still counts: not retired and active. */
+export const liveKr = (k: Row) => !k.retired_at && (k.state || 'active') === 'active';
+/** ONE rule for "a person's OKRs", used by every menu (How we cascade, OKRs by person, Insights, My performance):
+ *  the live objectives the person owns, plus the live objectives holding live key results the person owns;
+ *  personal objectives win when the person has any; under each objective, the key results the person owns
+ *  (or, on their own objective, the ones with no owner). */
+export function personOkrs(db: DB, posId: string) {
+  const owned = db.objectives.filter(o => liveObj(o) && o.owner_position_id === posId);
+  const krOwned = db.key_results.filter(k => liveKr(k) && k.owner_position_id === posId);
+  const ids = new Set<string>([...owned.map(o => o.id), ...krOwned.map(k => k.objective_id)]);
+  const objs = personalOnly([...ids].map(id => db.objectives.find(o => o.id === id)).filter((o): o is Row => !!o && liveObj(o)))
+    .sort((a, b) => ['unit', 'department', 'division', 'individual'].indexOf(a.level) - ['unit', 'department', 'division', 'individual'].indexOf(b.level) || String(a.text).localeCompare(b.text));
+  const krsFor = (o: Row) => krsOf(db, o.id).filter(k => k.owner_position_id === posId || (o.owner_position_id === posId && !k.owner_position_id));
+  const krs = objs.flatMap(krsFor);
+  return { objs, krs, krsFor };
+}
+/** Whether a person has any OKR work: live objectives or key results, or operating-plan activities. */
+export const hasOkrWork = (db: DB, posId: string) => personOkrs(db, posId).objs.length > 0 || db.activity_plan_lines.some(a => a.owner_position_id === posId && !a._hidden);
 export function childObjectives(db: DB, oid: string) { return db.objectives.filter(o => o.parent_objective_id === oid && liveObj(o)); }
 /** Organisation key results of a unit (unit, department and division objectives — not archived personal ones). */
 export function orgKrs(db: DB, unit: string) { return db.objectives.filter(o => o.unit_id === unit && o.level !== 'individual' && liveObj(o)).flatMap(o => krsOf(db, o.id)); }
