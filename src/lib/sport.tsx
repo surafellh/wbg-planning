@@ -180,6 +180,9 @@ export function LessonCard() {
       if (next.every(v => v != null)) { const y = new Date(now); y.setDate(y.getDate() - 1); const cont = localStorage.getItem('dq-last-done') === y.toDateString();
         const n = cont ? streak + 1 : 1; setStreak(n); localStorage.setItem('dq-streak', String(n)); localStorage.setItem('dq-last-done', now.toDateString()); } } catch { /* storage not available */ } };
   const done = picks.filter(v => v != null).length; const right = today.filter((q, k) => picks[k] === q.a).length;
+  if (done === DQ_PER_DAY) return <section className="lsec"><h3>Learn with us</h3>
+    <div className="lcard row" style={{ gap: 12, alignItems: 'center' }}><span style={{ fontSize: 26 }} aria-hidden>{right === DQ_PER_DAY ? '🏆' : '🧠'}</span>
+      <span style={{ flex: 1 }}><b style={{ fontSize: 16 }}>Today: {right} of {DQ_PER_DAY} correct{right === DQ_PER_DAY ? ' 🎉' : ''}</b><div className="mini">New questions tomorrow{streak > 1 ? ` · 🔥 ${streak} days in a row` : ''}</div></span></div></section>;
   return <section className="lsec"><h3>Learn with us · {DQ_PER_DAY} questions of the day</h3>
     <div className="lcard">
       <div className="row" style={{ gap: 10, alignItems: 'center', marginBottom: 6 }}><span style={{ fontSize: 26 }} aria-hidden>🧠</span>
