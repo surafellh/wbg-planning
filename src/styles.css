@@ -518,3 +518,10 @@ body:has(.savebar) .help-fab{bottom:calc(84px + env(safe-area-inset-bottom,0px))
 .help-panel.min{top:auto;bottom:18px;right:18px;width:min(300px,calc(100vw - 24px));border:1px solid var(--line2);border-radius:14px;overflow:hidden}
 .help-panel.min .hp-head{cursor:pointer}
 .tgoalh{flex-wrap:wrap;row-gap:4px}.tgoalh>span:not(.sp):not(.lvlb):not(.mini){flex:1 1 220px;min-width:0;overflow-wrap:anywhere}.tgoalh .lvlb.unit{max-width:100%}
+
+/* Today: questions of the day on the right, always in view on wide screens; on top on narrow screens */
+.todaygrid{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:22px;align-items:start}
+.todaymain{grid-column:1;grid-row:1;min-width:0}
+.todayside{grid-column:2;grid-row:1;position:sticky;top:16px;max-height:calc(100vh - 32px);overflow:auto}
+.todayside .lsec{margin-top:0}
+@media (max-width:1100px){.todaygrid{grid-template-columns:1fr}.todayside{grid-column:1;grid-row:1;position:static;max-height:none}.todaymain{grid-row:2}}
