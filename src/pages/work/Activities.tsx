@@ -3,6 +3,7 @@ import { useData, useSave, byId, visiblePositionIds, type Row } from '../../lib/
 import { sb } from '../../lib/supabase';
 import { MONTHS, curMonth, fmt, pct, activityIn, activityProgress, isPlanActivity } from '../../lib/calc';
 import { Page, Seg, Pill, Bar, Tile, Empty, UnitPicker } from '../../lib/ui';
+import { ActivityEvidence, ActivityNote } from '../../lib/files';
 
 const tone = (p: number | null) => p == null ? 'none' : p >= 0.9 ? 'good' : p >= 0.6 ? 'warn' : 'bad';
 const range = (m: number) => Array.from({ length: m }, (_, i) => i + 1);
@@ -78,17 +79,19 @@ export function ActivityProgress() {
             <td>{a.uom || '—'}</td><td>{a.target_logic}</td>
             <td className="n">{fmt(p.plan, 2)}</td>
             <td className="n" onClick={e => view === 'month' && rec && e.stopPropagation()}>{view === 'month' && rec
-              ? <ActualIn value={(a.actual_monthly || [])[m - 1]} onSave={v => record(a, m, v)} />
+              ? <><ActualIn value={(a.actual_monthly || [])[m - 1]} onSave={v => record(a, m, v)} /> <ActivityEvidence activity={a} month={m} planned={Number((a.monthly || [])[m - 1]) > 0} canEdit={rec} /> <ActivityNote activity={a} month={m} canEdit={rec} /></>
               : fmt(p.actual, 2)}</td>
             <td>{p.pct == null ? <Pill>Not due</Pill> : <><Bar p={Math.min(p.pct, 1)} tone={tone(p.pct)} /> <span className="mini">{pct(p.pct)}</span></>}{!p.reported && p.pct != null && <span className="mini"> · nothing recorded</span>}</td></tr>
             {isOpen && <tr><td colSpan={cols}><div className="tw"><table className="t"><thead><tr><th></th>{MONTHS.map((x, i) => <th key={x} className="n" style={i + 1 === m ? { textDecoration: 'underline' } : undefined}>{x}</th>)}</tr></thead>
               <tbody><tr><td>Planned</td>{MONTHS.map((x, i) => <td key={x} className="n">{fmt(Number((a.monthly || [])[i]) || 0, 2)}</td>)}</tr>
                 <tr><td>Achieved</td>{MONTHS.map((x, i) => { const v = (a.actual_monthly || [])[i];
-                  return <td key={x} className="n">{canRecord(a) && i + 1 <= curMonth() ? <ActualIn value={v} onSave={nv => record(a, i + 1, nv)} /> : v == null ? '—' : fmt(Number(v), 2)}</td>; })}</tr></tbody></table></div>
+                  return <td key={x} className="n">{canRecord(a) && i + 1 <= curMonth() ? <ActualIn value={v} onSave={nv => record(a, i + 1, nv)} /> : v == null ? '—' : fmt(Number(v), 2)}</td>; })}</tr>
+                <tr><td>What was done</td>{MONTHS.map((x, i) => <td key={x} className="n"><ActivityNote activity={a} month={i + 1} canEdit={canRecord(a) && i + 1 <= curMonth()} /></td>)}</tr>
+                <tr><td>Evidence</td>{MONTHS.map((x, i) => <td key={x} className="n"><ActivityEvidence activity={a} month={i + 1} planned={Number((a.monthly || [])[i]) > 0} canEdit={canRecord(a) && i + 1 <= curMonth()} /></td>)}</tr></tbody></table></div>
               {(weekly.get(a.id) || []).length > 0 && <div style={{ marginTop: 10 }}><b>Weekly work behind this activity</b> <span className="mini">from the weekly tracker · evidence only, it does not change the score</span>
                 <div className="tw"><table className="t"><thead><tr><th>Task</th><th>Owner</th><th>Status</th><th className="n">Done</th><th>Last week</th><th /></tr></thead>
                   <tbody>{(weekly.get(a.id) || []).sort((x, y) => String(y.last_week || '').localeCompare(String(x.last_week || ''))).map(t => <tr key={t.id}><td>{t.title}<div className="mini">{t.tracker_ref}</div></td><td className="mini">{t.owner_name || '—'}</td><td className="mini">{t.status || '—'}</td><td className="n mini">{t.pct != null ? `${Math.round(Number(t.pct))}%` : '—'}</td><td className="mini">{t.last_week || '—'}</td><td>{t.state === 'confirmed' ? <Pill tone="good">linked</Pill> : <Pill>suggested</Pill>}</td></tr>)}</tbody></table></div></div>}
-              {canRecord(a) && <div className="mini">Type the achievement for a month and press Enter or leave the box. Months that have not started yet cannot be recorded.</div>}</td></tr>}
+              {canRecord(a) && <div className="mini">Type the achievement for a month and press Enter or leave the box. Months that have not started yet cannot be recorded. <b>Evidence:</b> add one file (max 5 MB) for each planned month; to replace it, remove it and add another.</div>}</td></tr>}
           </Fragment>; })}
       </Fragment>)}</tbody></table></div>}
   </Page>;
