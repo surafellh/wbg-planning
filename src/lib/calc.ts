@@ -204,15 +204,16 @@ export function indexes(db: DB): { kr: Map<string, Row>; obj: Map<string, Row>; 
   db.cache.set('ix', r); return r;
 }
 const rollSum = (k: Row) => (k.rollup_method || 'average') === 'sum';
-export type KrState = { target: number | null; actual: number | null; progress: number | null; ratio: number | null; expected: number; label: string; tone: 'good' | 'warn' | 'bad' | 'none'; toDate: boolean };
+export type KrState = { target: number | null; actual: number | null; progress: number | null; ratio: number | null; expected: number; label: string; tone: 'good' | 'warn' | 'bad' | 'none'; toDate: boolean; unplanned: boolean };
 /** Progress, pace and status of a key result for a period. */
 export function krState(db: DB, k: Row, p: Period = currentPeriod('Q'), depth = 0): KrState {
   const ck = `k${k.id}${pkey(p)}`; if (db.cache.has(ck)) return db.cache.get(ck);
-  const e = elapsed(p); const ms = periodMonths(p); let target: number | null = null, actual: number | null = null, progress: number | null = null, toDate = false;
-  if (e <= 0) { const r0: KrState = { target: k.measure === 'manual' ? krTarget(db, k, p) : null, actual: null, progress: null, ratio: null, expected: 0, label: 'Not started', tone: 'none', toDate: false }; db.cache.set(ck, r0); return r0; }
+  const e = elapsed(p); const ms = periodMonths(p); let target: number | null = null, actual: number | null = null, progress: number | null = null, toDate = false, unplanned = false;
+  if (e <= 0) { const r0: KrState = { target: k.measure === 'manual' ? krTarget(db, k, p) : null, actual: null, progress: null, ratio: null, expected: 0, label: 'Not started', tone: 'none', toDate: false, unplanned: false }; db.cache.set(ck, r0); return r0; }
   if (k.measure === 'children') {
     const kids = db.objectives.filter(o => o.parent_kr_id === k.id);
-    progress = kids.length && depth < 8 ? dueWeighted(db, kids.map(o => [Number(o.weight_to_parent) || 1, objScore(db, o, p, depth + 1)]), p) : null; toDate = true;
+    const planned = depth < 8 ? kids.filter(o => !objUnplanned(db, o, p, depth + 1)) : []; unplanned = kids.length > 0 && depth < 8 && !planned.length;
+    progress = planned.length ? dueWeighted(db, planned.map(o => [Number(o.weight_to_parent) || 1, objScore(db, o, p, depth + 1)]), p) : null; toDate = true;
   } else if (k.measure === 'deliverables') {
     const cm = curMonth();
     const ds = db.deliverables.filter(d => d.key_result_id === k.id && ms.includes(d.month) && !['removed', 'transferred'].includes(d.status));
@@ -221,7 +222,9 @@ export function krState(db: DB, k: Row, p: Period = currentPeriod('Q'), depth = 
     progress = due.length ? weighted(due.map(d => [Number(d.weight) || 1, isAccepted(db, d) ? 1 : 0])) : null; toDate = true;
   } else if (k.measure === 'rollup') {
     // sum: the shares people took of one target are added up (actual total ÷ target total); average: the average progress
-    const src = depth < 8 ? krSources(db, k) : []; const ss = src.map(x => krState(db, x, p, depth + 1)); toDate = ss.length > 0 && ss.every(x => x.toDate);
+    const src = depth < 8 ? krSources(db, k) : []; const all = src.map(x => krState(db, x, p, depth + 1)); toDate = all.length > 0 && all.every(x => x.toDate);
+    // sources with nothing planned in the period are left out; when every source is unplanned the roll-up is unplanned too
+    const ss = all.filter(x => !x.unplanned); unplanned = all.length > 0 && !ss.length;
     if (rollSum(k) && ss.length && ss.every(x => x.target != null)) {
       target = sum(ss.map(x => x.target!)); actual = ss.some(x => x.actual != null) ? sum(ss.map(x => x.actual ?? 0)) : null; progress = ratioFor(k, actual, target);
     } else { progress = dueWeighted(db, ss.map(x => [1, x.progress] as [number, number | null]), p); const ts = ss.filter(x => x.target != null), as = ss.filter(x => x.actual != null);
@@ -230,6 +233,8 @@ export function krState(db: DB, k: Row, p: Period = currentPeriod('Q'), depth = 
     // the key result's result is the achievement of its activities, for the months of the period that have passed
     const cm = curMonth(); const done = ms.filter(m => m <= cm); const f = krActivityFigures(db, k, done.length ? done : ms);
     target = f.plan; actual = f.actual; progress = done.length ? f.pct : null; toDate = true;
+    // nothing planned in any month of the period → not part of the score (not "not performed")
+    const acts = krActivities(db, k); unplanned = acts.length > 0 && acts.every(a => activityIn(a, ms).plan == null);
   } else if (k.measure === 'ontime') {
     // % of the linked on-time tasks done by their deadline, over the periods already due; compared with the key result's target %
     const c = ontimeCount(db, db.ontime_tasks.filter(t => t.key_result_id === k.id && t.active !== false), p);
@@ -246,7 +251,7 @@ export function krState(db: DB, k: Row, p: Period = currentPeriod('Q'), depth = 
     pace = Math.min(1, now / end);
   }
   const st = statusFor(db, progress, k.confidence, pace, toDate);
-  const r: KrState = { target, actual, progress, expected: e, toDate, ...st };
+  const r: KrState = { target, actual, progress, expected: e, toDate, unplanned, ...st };
   db.cache.set(ck, r); return r;
 }
 /** Pace rule: expected progress = share of the period passed (measures that are already "to date" are compared directly). */
@@ -276,10 +281,19 @@ export function weighted(items: [number, number | null][]) { const ok = items.fi
 export function objScore(db: DB, o: Row, p: Period = currentPeriod('Q'), depth = 0): number | null {
   const ck = `o${o.id}${pkey(p)}`; if (db.cache.has(ck)) return db.cache.get(ck);
   let v: number | null; const ks = krsOf(db, o.id); const kids = depth < 8 ? childObjectives(db, o.id).filter(c => c.level !== 'individual') : [];
-  const own = ks.length ? dueWeighted(db, ks.map(k => [Number(k.weight) || 1, krState(db, k, p, depth).progress]), p) : null;
-  const below = kids.length ? dueWeighted(db, kids.map(c => [Number(c.weight_to_parent) || 1, objScore(db, c, p, depth + 1)]), p) : null;
+  // key results and objectives with nothing planned in the period are left out (not counted as 0)
+  const ksP = ks.filter(k => !krState(db, k, p, depth).unplanned), kidsP = kids.filter(c => !objUnplanned(db, c, p, depth + 1));
+  const own = ksP.length ? dueWeighted(db, ksP.map(k => [Number(k.weight) || 1, krState(db, k, p, depth).progress]), p) : null;
+  const below = kidsP.length ? dueWeighted(db, kidsP.map(c => [Number(c.weight_to_parent) || 1, objScore(db, c, p, depth + 1)]), p) : null;
   // An objective with both its own key results and objectives below blends them by its "own share" (default 50%).
   if (own != null && below != null) { const w = ownShare(db, o) / 100; v = w * own + (1 - w) * below; } else v = own ?? below;
+  db.cache.set(ck, v); return v;
+}
+/** True when everything the objective is measured by (its key results and the objectives below) has nothing planned in the period. */
+export function objUnplanned(db: DB, o: Row, p: Period = currentPeriod('Q'), depth = 0): boolean {
+  const ck = `u${o.id}${pkey(p)}`; if (db.cache.has(ck)) return db.cache.get(ck);
+  const ks = krsOf(db, o.id); const kids = depth < 8 ? childObjectives(db, o.id).filter(c => c.level !== 'individual') : [];
+  const v = (ks.length > 0 || kids.length > 0) && ks.every(k => krState(db, k, p, depth).unplanned) && kids.every(c => objUnplanned(db, c, p, depth + 1));
   db.cache.set(ck, v); return v;
 }
 /** Share (%) of an objective's score taken from its own key results when it also has objectives below it.
@@ -290,13 +304,13 @@ export function objState(db: DB, o: Row, p: Period = currentPeriod('Q')) { const
 export function orgScore(db: DB, orgId: string | null | undefined, p: Period = currentPeriod('Q'), depth = 0): number | null {
   if (!orgId || depth > 6) return null;
   const ck = `g${orgId}${pkey(p)}`; if (db.cache.has(ck)) return db.cache.get(ck);
-  let v: number | null = dueAvg(db, db.objectives.filter(o => o.org_unit_id === orgId && o.level !== 'individual' && liveObj(o)).map(o => objScore(db, o, p)), p);
+  let v: number | null = dueAvg(db, db.objectives.filter(o => o.org_unit_id === orgId && o.level !== 'individual' && liveObj(o) && !objUnplanned(db, o, p)).map(o => objScore(db, o, p)), p);
   if (v == null) { const org = db.org_units.find(u => u.id === orgId); v = org ? orgScore(db, org.parent_id, p, depth + 1) : null; }
   db.cache.set(ck, v); return v;
 }
 /** Score from the org unit's own objectives only (null when it has none with data). */
 export const isOrgObj = (o: Row) => o.level !== 'individual' && o.status !== 'Archived';
-export function orgScoreOwn(db: DB, orgId: string, p: Period = currentPeriod('Q')) { return dueAvg(db, db.objectives.filter(o => o.org_unit_id === orgId && isOrgObj(o) && liveObj(o)).map(o => objScore(db, o, p)), p); }
+export function orgScoreOwn(db: DB, orgId: string, p: Period = currentPeriod('Q')) { return dueAvg(db, db.objectives.filter(o => o.org_unit_id === orgId && isOrgObj(o) && liveObj(o) && !objUnplanned(db, o, p)).map(o => objScore(db, o, p)), p); }
 /** Whole-subtree score (unit with all its departments and divisions) — used for rankings. */
 /** Line scope for department heads, division heads and team members: the organisation they sit in and everything below it,
     plus the objectives above that their line delivers (not the sibling departments' objectives). null = no restriction. */
@@ -367,7 +381,7 @@ export function personResult(db: DB, pos: Row, p: Period = currentPeriod('Q')) {
     const own = db.objectives.filter(o => o.owner_position_id === pos.id && o.level === 'individual' && o.status !== 'Archived');
     const share = (o: Row) => sum(krsOf(db, o.id).map(k => Number(k.erp_weight ?? k.weight) || 0)) || 1;
     const ks = db.key_results.filter(k => k.owner_position_id === pos.id && (k.state || 'active') === 'active' && k.measure !== 'rollup' && !own.some(o => o.id === k.objective_id) && db.objectives.some(o => o.id === k.objective_id && o.status !== 'Archived'));
-    const items: [number, number | null][] = [...own.map(o => [share(o), objScore(db, o, p)] as [number, number | null]), ...ks.map(k => [Number(k.erp_weight ?? k.weight) || 1, krState(db, k, p).progress] as [number, number | null])];
+    const items: [number, number | null][] = [...own.filter(o => !objUnplanned(db, o, p)).map(o => [share(o), objScore(db, o, p)] as [number, number | null]), ...ks.filter(k => !krState(db, k, p).unplanned).map(k => [Number(k.erp_weight ?? k.weight) || 1, krState(db, k, p).progress] as [number, number | null])];
     if (items.length) { personal = dueWeighted(db, items, p); basis = `${ks.length} key results owned`; }
   }
   if (!basis) basis = 'No personal items yet';
