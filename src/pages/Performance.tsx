@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useData, byId, ROLE_NAME, visiblePositionIds, type DB, type Row } from '../lib/data';
-import { orgScore, orgScoreOwn, personResult, bandOf, pct, fmt, resultRule, objScore, objState, krsOf, krState, delivScore, subtreeIds, periodLabel, MONTHS, curMonth, workStats, weekStart, ymd, type Period } from '../lib/calc';
+import { personOkrs, orgScore, orgScoreOwn, personResult, bandOf, pct, fmt, resultRule, objScore, objState, krsOf, krState, delivScore, subtreeIds, periodLabel, MONTHS, curMonth, workStats, weekStart, ymd, type Period } from '../lib/calc';
 import { Page, Cmd, Ring, Bar, Pill, Empty, Drawer, PeriodPicker, usePeriod, LineChart, StatusStack, StatePill , ViewTabs } from '../lib/ui';
 import { statusCounts, KrDrawer } from './Goals';
 import { useBehaviour, behFor, finalScore } from '../lib/behaviour';
@@ -42,7 +42,7 @@ export function PersonDrawer({ pos, p, onClose }: { pos: Row; p: Period; onClose
   const { db } = useData(); const [kr, setKr] = useState<string | null>(null); if (!db) return null;
   const r = personResult(db, pos, p); const org = byId(db.org_units, pos.org_unit_id); const ms = p.t === 'M' ? [p.n] : undefined;
   const dels = db.deliverables.filter(d => d.owner_position_id === pos.id && d.status !== 'removed' && (ms ? ms.includes(d.month) : true)).sort((a, b) => a.month - b.month);
-  const krs = db.key_results.filter(k => k.owner_position_id === pos.id);
+  const krs = personOkrs(db, pos.id).krs;
   const trend = Array.from({ length: curMonth() }, (_, i) => personResult(db, pos, { t: 'M', n: i + 1 }).R);
   const acts = db.activities.filter(a => a.owner_position_id === pos.id); const done = acts.filter(a => a.status === 'Done').length;
   return <Drawer title={pos.holder_name || pos.title} onClose={onClose}>

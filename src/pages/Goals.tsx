@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Targets } from './work/Plan';
 import { useData, useSave, byId, posName, managerOf, isVacant, visiblePositionIds, type DB, type Row } from '../lib/data';
 import { sb } from '../lib/supabase';
-import { personalOnly, ontimeCount, krActivities, activityIn, krSources, krState, objScore, objState, krsOf, childObjectives, fmt, pct, MONTHS, periodLabel, periodMonths, krTarget, krActual, monthlyValues, curMonth, qOfMonth, AGG_NAME, DIR_NAME, currentPeriod, orgScore, avg, weighted, dueWeighted, subtreeIds, unitOfObjective, krDrivers, ownShare, liveObj, type Period } from '../lib/calc';
+import { personOkrs, ontimeCount, krActivities, activityIn, krSources, krState, objScore, objState, krsOf, childObjectives, fmt, pct, MONTHS, periodLabel, periodMonths, krTarget, krActual, monthlyValues, curMonth, qOfMonth, AGG_NAME, DIR_NAME, currentPeriod, orgScore, avg, weighted, dueWeighted, subtreeIds, unitOfObjective, krDrivers, ownShare, liveObj, type Period } from '../lib/calc';
 import { Page, Cmd, Ring, Bar, Pill, Drawer, Empty, Seg, PeriodPicker, usePeriod, StatusStack, Modal, StatePill, OrgFilter, NumIn, ViewTabs, WeightSplit, splitColor, MoreMenu } from '../lib/ui';
 
 export const MEASURE: Record<string, [string, string]> = { plan: ['₿', 'From the annual plan'], deliverables: ['✓', 'From deliverables'], children: ['↳', 'From the objectives below'], activities: ['▦', 'From the operating-plan activities'], rollup: ['Σ', "Combined from the team's key results"], manual: ['✎', 'Checked in with evidence'] };
@@ -93,21 +93,20 @@ export function PersonCascade({ unit, p }: { unit: string; p: Period }) {
   const { db, me, role } = useData(); const [kr, setKr] = useState<string | null>(null); const [shut, setShut] = useState<Set<string>>(new Set());
   if (!db || !me) return null;
   const vis = visiblePositionIds(db, me, role, unit);
-  const objs = db.objectives.filter(o => o.unit_id === unit && liveObj(o) && o.owner_position_id && vis.has(o.owner_position_id));
-  const by = new Map<string, Row[]>(); objs.forEach(o => (by.get(o.owner_position_id) || by.set(o.owner_position_id, []).get(o.owner_position_id)!).push(o));
-  const owners = [...by.keys()].map(id => byId(db.positions, id)).filter(x => x && !isVacant(x)) as Row[];
+  // same people and the same objectives as OKRs by person: everyone in the unit with live objectives or key results of their own
+  const owners = db.positions.filter(x => vis.has(x.id) && !isVacant(x) && (x.unit_id === unit || x.id === me.id) && personOkrs(db, x.id).objs.length > 0);
   const ownerIds = new Set(owners.map(o => o.id));
   const up = (pos: Row): Row | undefined => { let m = managerOf(db, pos), n = 0; while (m && !ownerIds.has(m.id) && n++ < 8) m = managerOf(db, m); return m && ownerIds.has(m.id) && m.id !== pos.id ? m : undefined; };
   const kids = new Map<string, Row[]>(); const roots: Row[] = [];
   owners.forEach(o => { const m = up(o); if (m) (kids.get(m.id) || kids.set(m.id, []).get(m.id)!).push(o); else roots.push(o); });
   const rank = ['unit_head', 'planning_head', 'dept_head', 'div_head', 'employee']; const ord = (a: Row, b: Row) => (rank.indexOf(a.role) - rank.indexOf(b.role)) || String(a.holder_name || a.title).localeCompare(String(b.holder_name || b.title));
   const Person = ({ pos, depth }: { pos: Row; depth: number }) => {
-    const mine = personalOnly(by.get(pos.id) || []).sort((a, b) => ['unit', 'department', 'division', 'individual'].indexOf(a.level) - ['unit', 'department', 'division', 'individual'].indexOf(b.level) || String(a.text).localeCompare(b.text));
+    const { objs: mine, krsFor } = personOkrs(db, pos.id);
     const open = !shut.has(pos.id); const sub = (kids.get(pos.id) || []).sort(ord);
     return <div className="obj" style={{ marginLeft: depth ? 14 : 0 }}>
       <div className="objh"><div className="ot"><button className="linkbtn" onClick={() => setShut(x => { const n = new Set(x); n.has(pos.id) ? n.delete(pos.id) : n.add(pos.id); return n; })}>{open ? '▾' : '▸'}</button> <b>{pos.holder_name || pos.title}</b>
         <div className="om">{pos.holder_name ? pos.title + ' · ' : 'Vacant · '}{byId(db.org_units, pos.org_unit_id)?.name} · {mine.length} objective{mine.length === 1 ? '' : 's'}{sub.length ? ` · ${sub.length} reporting` : ''}</div></div></div>
-      {open && <>{mine.map(o => { const ks = krsOf(db, o.id); const par = o.parent_objective_id ? byId(db.objectives, o.parent_objective_id) : null;
+      {open && <>{mine.map(o => { const ks = krsFor(o); const par = o.parent_objective_id ? byId(db.objectives, o.parent_objective_id) : null;
         return <div key={o.id} className="obj" style={{ marginLeft: 14 }}><div className="objh"><Ring p={objScore(db, o, p)} size={34} />
           <div className="ot">{o.text}<div className="om"><span className="lvl">{o.level === 'individual' ? 'Personal' : LVL[o.level] || o.level}</span> · {o.status}{par && <> · adds to “{String(par.text).slice(0, 70)}”{o.weight_to_parent != null ? ` (${fmt(Number(o.weight_to_parent))}%)` : ''}</>}</div></div></div>
           <div className="krl">{ks.map(k => <KrRow key={k.id} k={k} p={p} onOpen={setKr} />)}{!ks.length && <p className="note">No key results yet.</p>}</div></div>; })}
