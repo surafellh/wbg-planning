@@ -192,8 +192,9 @@ export function Today() {
   const sc = db.scorecards.find(s => s.position_id === me.id && s.quarter === p.n && s.status === 'Proposed');
   const steps = cycleSteps(db, me, role, t); const open = steps.filter(s => s.done === false);
   const h = new Date().getHours(); const hello = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
-  return <div className="light">
+  return <div className="light wide">
     <div className="lhead"><div><h1>{hello}{me.holder_name ? ', ' + me.holder_name.split(' ')[0] : ''}</h1><p>{weekLabel(ws)} · {me.title} · {byId(db.org_units, me.org_unit_id)?.name}<HowItWorks><h3>What this page is for</h3><p>Your starting point each day: this week's plan and its status, your organisation's key results, this month's deliverables, and a checklist of the planning steps due now (targets, deliverables, week plan, updates before the cut-off). Click any card to go to the page where you act on it.</p></HowItWorks></p></div></div>
+    <div className="todaygrid"><aside className="todayside"><LessonCard /></aside><div className="todaymain">
     {(() => { const { can } = ctx; const waiting = db.plan_status.filter(s => (s.status === 'Endorsed' && can('finalApprove')) || (s.status === 'Submitted' && can('approve')));
       return waiting.length > 0 && <section className="lsec"><h3>Plans waiting for your approval · {waiting.length}</h3>{waiting.map(s => <div key={s.unit_id + s.plan_kind + (s.period || '')}><div className="mini" style={{ margin: '6px 0 2px' }}>{byId(db.org_units, s.unit_id)?.name}</div><StatusBar unit={s.unit_id} kind={s.plan_kind} period={s.period || ''} label={s.plan_kind === 'okr' ? 'OKR plan 2026/27' : s.plan_kind === 'annual' ? 'Annual plan 2026/27' : s.plan_kind} /></div>)}</section>; })()}
     {(() => { const { can } = ctx; const waiting = db.plan_status.filter(s => (s.status === 'Endorsed' && can('finalApprove')) || (s.status === 'Submitted' && can('approve')));
@@ -211,11 +212,11 @@ export function Today() {
     </div>
     <HappyCard />
     <SportCard />
-    <LessonCard />
     <section className="lsec"><h3>My checklist · {open.length ? `${open.length} to do` : 'all done'}</h3><div className="lcard checklist">
       {steps.map((s, i) => <Link key={i} to={s.to} className={'todoitem' + (s.done ? ' ok' : s.done === false ? ' todo' : '')}><span className="tick">{s.done ? '✓' : s.done === false ? '○' : '–'}</span><span style={{ flex: 1 }}><b>{s.label}</b><div className="mini">{s.detail}</div></span>{s.who && <span className="mini">{s.who}</span>}<span className="mini">→</span></Link>)}</div></section>
     {acts.length > 0 && <section className="lsec"><h3>This week's priorities</h3><div className="lcard">{acts.filter(a => a.status !== 'Done').sort((a, b) => Number(b.top) - Number(a.top)).slice(0, 5).map(a => <div key={a.id} className="krline"><span style={{ flex: 1 }}>{a.top ? '★ ' : ''}{a.title}</span><Pill tone={a.status === 'Stuck' ? 'bad' : a.status === 'In progress' ? 'warn' : 'none'}>{a.status}</Pill><span className="mini">{a.pct}%</span></div>)}{acts.every(a => a.status === 'Done') && <p className="note">Everything done this week.</p>}</div></section>}
     <section className="lsec"><h3>My result · {periodLabel(p)}</h3><Link to="/me" className="lcard row" style={{ textDecoration: 'none', color: 'inherit', gap: 16 }}><Ring p={r.R} size={56} /><span><b>{pct(r.R)} · {bandOf(r.R, db)}</b><div className="mini">{r.s ? `${Math.round(r.s * 100)}% ${r.orgLabel} + ${Math.round((1 - r.s) * 100)}% my work · ` : ''}{r.basis}</div></span></Link></section>
+    </div></div>
   </div>;
 }
 

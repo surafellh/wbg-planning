@@ -97,10 +97,106 @@ export const LESSONS: { t: string; b: string }[] = [
 export function lessonToday(d = new Date()) { const day = Math.floor(new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() / 86400000); return LESSONS[((day % LESSONS.length) + LESSONS.length) % LESSONS.length]; }
 
 /** Lesson of the day on the Today page. */
+/** Daily question: multiple choice, one per day for everyone. a = index of the right option. */
+type DQ = { q: string; o: string[]; a: number; why: string; topic: string };
+const DAILY: DQ[] = [
+  { topic: 'Strategy', q: 'What is strategy?', o: ['A list of daily tasks', 'Our choice of where to go, how to win, and what not to do', 'The annual budget', 'The organisation chart'], a: 1, why: 'Strategy is about choices: where we play, how we win — and what we will not do.' },
+  { topic: 'Strategy', q: 'Which generic strategy does Wagwago Business Group follow as a Group?', o: ['Cost leadership', 'Growth', 'Retrenchment', 'Stability only'], a: 1, why: 'As a Group, WBG follows a growth strategy; business units have their own (e.g. cost leadership, differentiation).' },
+  { topic: 'Strategy', q: 'Which strategy does Wagwago Electric follow?', o: ['Differentiation', 'Cost leadership', 'Focus on luxury', 'Divestment'], a: 1, why: 'Wagwago Electric competes on cost leadership.' },
+  { topic: 'Strategy', q: 'Niyat (IT and consultancy) and Geez EdTech mainly compete through…', o: ['Lowest price', 'Differentiation', 'Copying competitors', 'Volume only'], a: 1, why: 'They follow a differentiation strategy — being different and better for the client.' },
+  { topic: 'Strategy', q: 'What period does the current WBG Group strategy cover?', o: ['2015–2020 E.C.', '2018–2023 E.C.', '2020–2025 E.C.', 'One year only'], a: 1, why: 'The Group strategy runs from 2018 to 2023 E.C. — WBG\'s first Group strategy.' },
+  { topic: 'Strategy', q: 'A good strategy also says…', o: ['Yes to every opportunity', 'What we will NOT do', 'Nothing about the customer', 'Only the budget'], a: 1, why: 'Focus means saying no. If everything is a priority, nothing is.' },
+  { topic: 'Planning', q: 'What is planning?', o: ['Turning strategy into action: who does what, by when, with which resources', 'Writing the vision', 'Hiring staff', 'Auditing last year'], a: 0, why: 'Planning turns strategy into action. A goal without a plan is only a wish.' },
+  { topic: 'Planning', q: 'When should you update your weekly plan?', o: ['Once a month', 'On Friday, with progress on Saturday', 'Only when asked', 'At the end of the year'], a: 1, why: 'Update the weekly plan on Friday and your progress on Saturday.' },
+  { topic: 'Planning', q: 'What is the best way to start your working day?', o: ['Check social media', 'List your top 3 tasks linked to your weekly plan', 'Wait for instructions', 'Start with the easiest task'], a: 1, why: 'Every one of us plans our own day: top 3 tasks, linked to the weekly plan, most important first.' },
+  { topic: 'Planning', q: 'What is the right order of the cascade?', o: ['Tasks → OKRs → strategy', 'Group strategy → unit OKRs → your OKRs → deliverables → weekly plan → daily tasks', 'Budget → vision → tasks', 'Weekly plan → strategy → pillars'], a: 1, why: 'Strategy cascades down; every finished task moves the whole Group forward.' },
+  { topic: 'Planning', q: 'Which planning method does Wagwago use?', o: ['Balanced Scorecard', 'OKRs', 'No method', 'Six Sigma'], a: 1, why: 'Wagwago plans and measures with OKRs — Objectives and Key Results.' },
+  { topic: 'Objectives', q: 'What does OKR stand for?', o: ['Office Key Rules', 'Objectives and Key Results', 'Operational Key Reports', 'Overall Key Ratings'], a: 1, why: 'Objective = WHAT we want to achieve; Key Results = HOW we know we got there.' },
+  { topic: 'Objectives', q: 'Which is a good Key Result?', o: ['Improve recruitment', 'Work hard on HR', 'Recruit within 35 days on average by June', 'Be the best'], a: 2, why: 'A good Key Result is a number with a deadline.' },
+  { topic: 'Objectives', q: 'How many Key Results should an objective usually have?', o: ['1', '2 to 5', '10 to 15', 'As many as possible'], a: 1, why: '2–5 measurable Key Results keep an objective focused.' },
+  { topic: 'Objectives', q: 'An objective should be…', o: ['A number only', 'Qualitative, inspiring and clear — the WHAT', 'A daily task', 'A budget line'], a: 1, why: 'The objective describes what we want to achieve in words; key results carry the numbers.' },
+  { topic: 'Objectives', q: 'What is a KPI?', o: ['A number we watch regularly to see if work is healthy', 'A type of objective', 'A meeting', 'A yearly bonus'], a: 0, why: 'A KPI (Key Performance Indicator) shows how things are running, e.g. on-time reports or sales.' },
+  { topic: 'Objectives', q: 'What is the difference between a KPI and an OKR?', o: ['No difference', 'A KPI shows how things run; an OKR is a push to improve something important', 'OKRs are only for managers', 'KPIs are only for finance'], a: 1, why: 'When a KPI looks bad, an OKR can be set to fix it.' },
+  { topic: 'Objectives', q: 'How is your annual performance made up at Wagwago?', o: ['100% attendance', '70% OKR achievement + 30% behaviour (360°)', '50% sales + 50% manager opinion', 'Only the manager\'s rating'], a: 1, why: 'OKR achievement counts 70 and the 360° behavioural evaluation 30, out of 100.' },
+  { topic: 'Objectives', q: 'Why update progress on time in the planning app?', o: ['It is not important', 'So the team sees problems early and can help', 'Only for HR', 'To fill the screen'], a: 1, why: 'What gets measured gets managed — timely updates help everyone act early.' },
+  { topic: 'Planning', q: 'Your weekly task is stuck because you need input from another department. What should you do first?', o: ['Wait quietly until Friday', 'Mark it Stuck, write the blocker and ask the person for help', 'Delete the task', 'Change the deadline without telling anyone'], a: 1, why: 'Flag blockers early and clearly so others can help in time.' },
+  { topic: 'Planning', q: 'A new urgent task arrives in the middle of the week. What is the best response?', o: ['Drop everything else silently', 'Check its priority with your manager and adjust the weekly plan', 'Ignore it', 'Do it only if it is easy'], a: 1, why: 'Re-plan openly: agree priorities and update the plan so it stays true.' },
+  { topic: 'Planning', q: 'What is a deliverable?', o: ['A wish', 'A concrete output due in a month, linked to a key result', 'A meeting', 'A department'], a: 1, why: 'Deliverables are the monthly outputs that move key results.' },
+  { topic: 'Planning', q: 'Why link every weekly task to an activity or key result?', o: ['It is decoration', 'So the work counts towards the objectives it serves', 'To make the list longer', 'Only managers need it'], a: 1, why: 'Linked work shows how each task moves the strategy — and counts in your result.' },
+  { topic: 'Leadership', q: 'What is the main job of a leader in planning?', o: ['Do all the work alone', 'Set clear goals, remove blockers and support the team to deliver', 'Only check attendance', 'Approve without reading'], a: 1, why: 'Leaders give direction, clear the way and develop people.' },
+  { topic: 'Leadership', q: 'A team member misses a deadline for the first time. A good leader…', o: ['Shouts in the meeting', 'Talks privately, understands the cause and agrees a fix', 'Ignores it', 'Reports them to HR immediately'], a: 1, why: 'Praise in public, correct in private — and look for the cause first.' },
+  { topic: 'Leadership', q: 'Which is the best way to delegate?', o: ['Give the task with no explanation', 'Explain the result expected, the deadline and the support available', 'Delegate only boring tasks', 'Take the task back at the first problem'], a: 1, why: 'Clear expectations and support make delegation work and grow people.' },
+  { topic: 'Leadership', q: 'Good feedback is…', o: ['Vague and late', 'Specific, timely and about the behaviour, not the person', 'Only negative', 'Given once a year'], a: 1, why: 'Specific and timely feedback on behaviour helps people improve.' },
+  { topic: 'Leadership', q: 'Leading by example means…', o: ['Telling others what to do', 'Doing yourself what you expect from the team', 'Being the loudest', 'Working only on big projects'], a: 1, why: 'People follow what leaders do more than what they say.' },
+  { topic: 'Behaviour', q: 'Which behaviour shows accountability?', o: ['Blaming others when targets are missed', 'Owning your results, good or bad, and fixing what went wrong', 'Hiding problems', 'Waiting for someone else to act'], a: 1, why: 'Accountability is owning the result and acting on it.' },
+  { topic: 'Behaviour', q: 'What does the 360° behavioural evaluation look at?', o: ['Only your sales', 'How you work with others, rated by manager, peers and team', 'Your attendance only', 'Your education'], a: 1, why: 'It covers 30 of 100 points and looks at behaviour seen from several sides.' },
+  { topic: 'Behaviour', q: 'A colleague asks for help while you are busy. A good team player…', o: ['Ignores the request', 'Agrees a time to help, or points them to someone who can', 'Complains to others', 'Does their work for them every time'], a: 1, why: 'Teamwork is helping in a way that also keeps your own commitments.' },
+  { topic: 'Behaviour', q: 'Which shows respect in meetings?', o: ['Using your phone while others speak', 'Arriving on time, listening and letting others finish', 'Interrupting to save time', 'Leaving early without notice'], a: 1, why: 'Respect for people includes respect for their time and ideas.' },
+  { topic: 'Emotional intelligence', q: 'What is emotional intelligence?', o: ['Being very emotional', 'Understanding and managing your own emotions and those of others', 'A high IQ', 'Never showing feelings'], a: 1, why: 'EI = self-awareness, self-management, social awareness and relationship skills.' },
+  { topic: 'Emotional intelligence', q: 'You feel angry after a tough comment in a meeting. The best first step is…', o: ['Reply immediately and loudly', 'Pause, breathe and respond calmly later if needed', 'Leave the meeting', 'Complain on social media'], a: 1, why: 'Self-management: pause before reacting so emotions do not take control.' },
+  { topic: 'Emotional intelligence', q: 'Empathy at work means…', o: ['Agreeing with everyone', 'Trying to understand how a colleague feels and why', 'Feeling sorry for people', 'Avoiding difficult talks'], a: 1, why: 'Empathy is understanding others\' feelings and views — it builds trust.' },
+  { topic: 'Emotional intelligence', q: 'Self-awareness helps you to…', o: ['Blame others', 'Know your strengths, weaknesses and triggers', 'Avoid feedback', 'Work longer hours'], a: 1, why: 'Knowing yourself is the base of emotional intelligence and growth.' },
+  { topic: 'Emotional intelligence', q: 'A colleague seems stressed and quiet this week. What can you do?', o: ['Ignore it', 'Kindly ask if they are OK and offer support', 'Tell others about it', 'Give them more work'], a: 1, why: 'Social awareness: noticing and caring builds a happier team.' },
+  { topic: 'Behavioral strategy', q: 'What is behavioral strategy?', o: ['Strategy for HR only', 'Using psychology to understand how people really make strategic decisions — and to improve them', 'A marketing campaign', 'Strategy without numbers'], a: 1, why: 'It brings cognitive and social psychology into strategy: biases, emotions and group dynamics shape decisions.' },
+  { topic: 'Behavioral strategy', q: 'We keep funding a failing project because "we already spent so much". This is…', o: ['Good discipline', 'The sunk cost fallacy', 'Risk management', 'Growth strategy'], a: 1, why: 'Money already spent is gone; decide on future costs and benefits only.' },
+  { topic: 'Behavioral strategy', q: 'Looking only for data that supports what we already believe is called…', o: ['Confirmation bias', 'Benchmarking', 'Due diligence', 'Synergy'], a: 0, why: 'Counter it by actively looking for evidence that could prove you wrong.' },
+  { topic: 'Behavioral strategy', q: 'Our first-year plan assumed sales far above reality. Which bias is most likely?', o: ['Loss aversion', 'Overconfidence / planning fallacy', 'Status quo bias', 'Recency bias'], a: 1, why: 'Plans are often too optimistic. Use the "outside view": how did similar projects actually perform?' },
+  { topic: 'Behavioral strategy', q: 'In a meeting everyone agrees quickly with the boss and nobody raises risks. This is…', o: ['Strong teamwork', 'Groupthink', 'Good governance', 'Alignment'], a: 1, why: 'Groupthink hides risks. Invite dissent, ask juniors first, or name a devil\'s advocate.' },
+  { topic: 'Behavioral strategy', q: 'The first number mentioned in a budget talk strongly shapes the final figure. This is…', o: ['Anchoring', 'Forecasting', 'Benchmarking', 'Diversification'], a: 0, why: 'Anchoring: set your own estimate from data before hearing others\' numbers.' },
+  { topic: 'Behavioral strategy', q: 'What is a "pre-mortem"?', o: ['A review after a project fails', 'Before deciding, imagine the plan has failed and list why', 'A medical check', 'A budget cut'], a: 1, why: 'A pre-mortem surfaces risks early and reduces overconfidence.' },
+  { topic: 'Behavioral strategy', q: 'Preferring to keep things as they are, even when change is better, is…', o: ['Status quo bias', 'Prudence', 'Cost leadership', 'Agility'], a: 0, why: 'Ask: "If we were starting fresh today, would we choose this?"' },
+  { topic: 'Behavioral strategy', q: 'Which practice improves the quality of strategic decisions?', o: ['Deciding alone and fast every time', 'Separating facts from opinions, considering alternatives and inviting challenge', 'Following the loudest voice', 'Copying competitors'], a: 1, why: 'Good process — options, evidence and challenge — beats gut feeling alone.' },
+];
+const DISTRACT_VALUES = ['Bureaucracy', 'Secrecy', 'Short-term profit at any cost', 'Working alone', 'Waiting for instructions', 'Blame'];
+
+/** Today's question: built-in questions plus questions from the Group's own values and pillars. */
+function interleave(qs: DQ[]): DQ[] { const by = new Map<string, DQ[]>(); qs.forEach(q => (by.get(q.topic) || by.set(q.topic, []).get(q.topic)!).push(q)); const lists = [...by.values()]; const out: DQ[] = []; for (let i = 0; out.length < qs.length; i++) lists.forEach(l => { if (l[i]) out.push(l[i]); }); return out; }
+export function useDailyQuestions(): DQ[] {
+  const { db } = useData(); const out = [...DAILY]; if (!db) return interleave(out);
+  const g = db.org_units.find(o => o.kind === 'group'); const st = db.strategy_statements.find(x => x.unit_id === g?.id);
+  const vals: string[] = Array.isArray(st?.values) ? st.values.filter((v: { name?: string }) => v && v.name).map((v: { name: string }) => String(v.name)) : [];
+  const pil = [...(db.group_pillars || [])].sort((a, b) => (a.sort || 0) - (b.sort || 0)).map(p => String(p.name));
+  vals.forEach((v, i) => { const wrong = DISTRACT_VALUES.filter(d => !vals.some(x => x.toLowerCase() === d.toLowerCase())).slice(i % 3, i % 3 + 3); const pos = i % 4; const o = [...wrong]; o.splice(pos, 0, v);
+    out.push({ topic: 'Our values', q: 'Which of these is one of Wagwago Business Group\'s core values?', o, a: pos, why: `Our core values: ${vals.join(' · ')}.` }); });
+  if (vals.length) { const n = vals.length; const o = [n - 1, n, n + 1, n + 2].map(String); out.push({ topic: 'Our values', q: 'How many core values does Wagwago Business Group have?', o, a: 1, why: `We have ${n} core values: ${vals.join(' · ')}.` }); }
+  if (pil.length) { const n = pil.length; const o = [n - 1, n, n + 1, n + 2].map(String); out.push({ topic: 'Our pillars', q: 'How many strategic pillars does the Group strategy stand on?', o, a: 1, why: `Our pillars: ${pil.join(' · ')}.` }); }
+  pil.forEach((p, i) => { const wrong = ['Reduce all investment', 'Close business units', 'Avoid new markets', 'Cut customer service'].slice(0, 3); const pos = (i + 2) % 4; const o = [...wrong]; o.splice(pos, 0, p);
+    out.push({ topic: 'Our pillars', q: 'Which of these is one of our Group strategic pillars?', o, a: pos, why: `Our pillars: ${pil.join(' · ')}.` }); });
+  if (st?.vision) { const o = ['To be the cheapest company in Ethiopia', st.vision, 'To stay the same size', 'To work only in Addis Ababa']; out.push({ topic: 'Our vision', q: 'What is the vision of Wagwago Business Group?', o, a: 1, why: 'Our vision tells us where we are going together.' }); }
+  return interleave(out);
+}
+
+/** Lesson of the day + three questions of the day on the Today page. */
+export const DQ_PER_DAY = 3;
 export function LessonCard() {
-  const now = useNow(); const l = lessonToday(now);
-  return <section className="lsec"><h3>Learn with us · {l.t}</h3>
-    <div className="lcard row" style={{ gap: 16, alignItems: 'center' }}><span style={{ fontSize: 30 }} aria-hidden>📘</span><span style={{ flex: 1 }}><b style={{ fontSize: 15 }}>{l.b}</b><div className="mini">— Corporate Strategy Office</div></span></div></section>;
+  const now = useNow(); const l = lessonToday(now); const qs = useDailyQuestions();
+  const day = Math.floor(new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 86400000);
+  const today = Array.from({ length: DQ_PER_DAY }, (_, k) => qs[(((day * DQ_PER_DAY + k) % qs.length) + qs.length) % qs.length]);
+  const key = (k: number) => `dq-${now.toDateString()}-${k}`;
+  const [picks, setPicks] = useState<(number | null)[]>(() => today.map((_, k) => { try { const v = localStorage.getItem(key(k)); return v == null ? null : Number(v); } catch { return null; } }));
+  const [streak, setStreak] = useState<number>(() => { try { return Number(localStorage.getItem('dq-streak') || 0); } catch { return 0; } });
+  const answer = (k: number, i: number) => { if (picks[k] != null) return; const next = picks.map((v, j) => j === k ? i : v); setPicks(next);
+    try { localStorage.setItem(key(k), String(i));
+      if (next.every(v => v != null)) { const y = new Date(now); y.setDate(y.getDate() - 1); const cont = localStorage.getItem('dq-last-done') === y.toDateString();
+        const n = cont ? streak + 1 : 1; setStreak(n); localStorage.setItem('dq-streak', String(n)); localStorage.setItem('dq-last-done', now.toDateString()); } } catch { /* storage not available */ } };
+  const done = picks.filter(v => v != null).length; const right = today.filter((q, k) => picks[k] === q.a).length;
+  return <section className="lsec"><h3>Learn with us · {DQ_PER_DAY} questions of the day</h3>
+    <div className="lcard">
+      <div className="row" style={{ gap: 10, alignItems: 'center', marginBottom: 6 }}><span style={{ fontSize: 26 }} aria-hidden>🧠</span>
+        <b style={{ flex: 1 }}>{done < DQ_PER_DAY ? `Answered ${done} of ${DQ_PER_DAY}` : `Today: ${right} of ${DQ_PER_DAY} correct${right === DQ_PER_DAY ? ' — excellent! 🎉' : ''}`}</b>
+        {streak > 1 && <span className="mini">🔥 {streak} days in a row</span>}</div>
+      {today.map((q, k) => { const pick = picks[k];
+        return <div key={k} style={{ borderTop: k ? '1px solid var(--line)' : undefined, paddingTop: k ? 12 : 4, marginTop: k ? 12 : 0 }}>
+          <div className="mini" style={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em', marginBottom: 4 }}>Question {k + 1} · {q.topic}</div>
+          <b style={{ fontSize: 16, display: 'block', marginBottom: 8 }}>{q.q}</b>
+          <div style={{ display: 'grid', gap: 8 }}>{q.o.map((t, i) => { const ok = pick != null && i === q.a, bad = pick === i && i !== q.a;
+            return <button key={i} className="btn" disabled={pick != null} onClick={() => answer(k, i)} style={{ textAlign: 'left', justifyContent: 'flex-start', whiteSpace: 'normal', height: 'auto', padding: '8px 12px', opacity: 1, ...(ok ? { background: '#dff2e8', borderColor: '#1d7f55', color: '#1d7f55', fontWeight: 700 } : bad ? { background: '#fbe1db', borderColor: '#b63a26', color: '#b63a26' } : {}) }}>{ok ? '✓ ' : bad ? '✕ ' : ''}{t}</button>; })}</div>
+          {pick != null && <p style={{ margin: '8px 0 0' }}><b>{pick === q.a ? 'Correct! ' : 'Not quite. '}</b>{q.why}</p>}
+        </div>; })}
+      {done === 0 && <p className="mini" style={{ margin: '10px 0 0' }}>Tap your answers. New questions come every day.</p>}
+      <div style={{ borderTop: '1px solid var(--line)', marginTop: 14, paddingTop: 10 }} className="row"><span aria-hidden style={{ fontSize: 20 }}>📘</span><span style={{ flex: 1 }}><b>{l.t}:</b> {l.b}</span></div>
+      <div className="mini" style={{ marginTop: 6 }}>— Corporate Strategy Office</div>
+    </div></section>;
 }
 
 /** "Do you know?" questions built live from the Group's vision, mission, values and pillars in the Strategy builder. */
