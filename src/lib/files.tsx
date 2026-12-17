@@ -98,3 +98,27 @@ export function ActivityEvidence({ activity, month, planned, canEdit }: { activi
     {view && <FileViewer file={view} onClose={() => setView(null)} />}
   </span>;
 }
+
+/** A short description of what was done for an activity in a month (max 2000 characters). */
+export function ActivityNote({ activity, month, canEdit }: { activity: Row; month: number; canEdit: boolean }) {
+  const { db } = useData(); const save = useSave(); const [open, setOpen] = useState(false); const [txt, setTxt] = useState('');
+  if (!db) return null;
+  const n = db.activity_notes.find(x => x.activity_id === activity.id && x.month === month);
+  if (!n && !canEdit) return <span className="mini">—</span>;
+  async function commit() {
+    const v = txt.trim();
+    if (v === (n?.note || '')) { setOpen(false); return; }
+    if (!v) { if (n) await save(() => sb.from('activity_notes').delete().eq('id', n.id), ['activity_notes'], 'Description removed'); }
+    else if (n) await save(() => sb.from('activity_notes').update({ note: v, updated_at: new Date().toISOString() }).eq('id', n.id), ['activity_notes'], 'Description saved');
+    else await save(() => sb.from('activity_notes').insert({ activity_id: activity.id, month, note: v }), ['activity_notes'], 'Description saved');
+    setOpen(false);
+  }
+  return <span onClick={e => e.stopPropagation()}>
+    <button className="btn sm" data-tip={n ? n.note.slice(0, 160) : 'Describe what was done this month'} onClick={() => { setTxt(n?.note || ''); setOpen(true); }}>{n ? '📝 View' : '📝 Add'}</button>
+    {open && <Modal title={`What was done — ${activity.name} (month ${month})`} onClose={() => setOpen(false)}>
+      <textarea value={txt} maxLength={2000} rows={7} readOnly={!canEdit} onChange={e => setTxt(e.target.value)} style={{ width: '100%' }} placeholder="Describe the work done for this activity this month" />
+      <div className="mini">{txt.length}/2000</div>
+      <div className="row end"><button className="btn" onClick={() => setOpen(false)}>{canEdit ? 'Cancel' : 'Close'}</button>{canEdit && <button className="btn pri" onClick={commit}>Save</button>}</div>
+    </Modal>}
+  </span>;
+}
