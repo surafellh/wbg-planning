@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useData } from './data';
+import { sb } from './supabase';
 
 /** Daily sport time for every employee: two 5-minute exercise and eye-rest breaks (Monday to Saturday). */
 export const SPORT_TIMES = [{ h: 10, m: 30 }, { h: 16, m: 0 }];
@@ -146,6 +147,26 @@ const DAILY: DQ[] = [
   { topic: 'Behavioral strategy', q: 'What is a "pre-mortem"?', o: ['A review after a project fails', 'Before deciding, imagine the plan has failed and list why', 'A medical check', 'A budget cut'], a: 1, why: 'A pre-mortem surfaces risks early and reduces overconfidence.' },
   { topic: 'Behavioral strategy', q: 'Preferring to keep things as they are, even when change is better, is…', o: ['Status quo bias', 'Prudence', 'Cost leadership', 'Agility'], a: 0, why: 'Ask: "If we were starting fresh today, would we choose this?"' },
   { topic: 'Behavioral strategy', q: 'Which practice improves the quality of strategic decisions?', o: ['Deciding alone and fast every time', 'Separating facts from opinions, considering alternatives and inviting challenge', 'Following the loudest voice', 'Copying competitors'], a: 1, why: 'Good process — options, evidence and challenge — beats gut feeling alone.' },
+  { topic: 'Emotional intelligence', q: 'You made a mistake in a report your manager already shared. The emotionally intelligent move is…', o: ['Stay quiet and hope nobody notices', 'Blame the data you received', 'Tell your manager quickly, explain the fix and what you will check next time', 'Ask a colleague to correct it secretly'], a: 2, why: 'Owning mistakes early, calmly and with a fix builds trust.' },
+  { topic: 'Emotional intelligence', q: 'Which is an example of active listening?', o: ['Repeating back what you heard and asking a question to check', 'Preparing your answer while the other person talks', 'Looking at your phone but nodding', 'Finishing their sentences for them'], a: 0, why: 'Active listening shows people they are heard and avoids misunderstandings.' },
+  { topic: 'Emotional intelligence', q: 'You receive critical feedback on your work. What helps most?', o: ['Defend every point immediately', 'Thank the person, ask for examples, then decide what to improve', 'Ignore it', 'Give critical feedback back to them'], a: 1, why: 'Feedback is information. Listening first turns it into growth.' },
+  { topic: 'Emotional intelligence', q: 'Two colleagues are in conflict and it affects the team. A good first step is…', o: ['Take one side', 'Tell the whole team about it', 'Wait until it goes away', 'Talk to each calmly and help them focus on the shared goal, not the person'], a: 3, why: 'Relationship management: move the talk from people to problems and goals.' },
+  { topic: 'Emotional intelligence', q: 'Which sentence shows self-management under pressure?', o: ['"This is impossible, I give up."', '"I feel stressed. Let me list what matters most and do that first."', '"Someone else should do this."', '"I will work all night without breaks."'], a: 1, why: 'Name the feeling, then act on priorities: emotions inform you, they don\'t drive you.' },
+  { topic: 'Emotional intelligence', q: 'A new colleague is quiet in meetings. How can you show social awareness?', o: ['Ask for their view directly and kindly', 'Assume they have no ideas', 'Speak for them', 'Ignore them so they don\'t feel pressured'], a: 0, why: 'Inviting quieter people in shows care and brings out more ideas.' },
+  { topic: 'Emotional intelligence', q: 'What is a "trigger" in emotional intelligence?', o: ['A deadline', 'A machine part', 'Something that quickly sparks a strong emotion in you', 'A performance target'], a: 2, why: 'Knowing your triggers helps you pause before you react.' },
+  { topic: 'Emotional intelligence', q: 'Saying "thank you" for a colleague\'s help in front of the team mainly builds…', o: ['Competition', 'Trust and motivation', 'Confusion', 'More meetings'], a: 1, why: 'Recognition is one of the cheapest and strongest ways to build a happy team.' },
+  { topic: 'Emotional intelligence', q: 'Which of these is NOT part of emotional intelligence?', o: ['Self-awareness', 'Empathy', 'Memorising numbers quickly', 'Managing relationships'], a: 2, why: 'EI is about emotions — yours and others\' — not memory or IQ.' },
+  { topic: 'Emotional intelligence', q: 'Before sending an angry email, a good habit is…', o: ['Send it fast while you remember everything', 'Copy everyone', 'Write it in capital letters', 'Wait, re-read it later, and talk in person if you can'], a: 3, why: 'Time and a face-to-face talk usually solve more than a hot email.' },
+  { topic: 'Work-life balance', q: 'What does work-life balance mean?', o: ['Working fewer hours than everyone else', 'Giving healthy time and energy to work, family, health and rest', 'Never thinking about work at home', 'Working only when you feel like it'], a: 1, why: 'Balance is not equal hours — it is enough energy for every important part of life.' },
+  { topic: 'Work-life balance', q: 'Why do we take the 5-minute exercise breaks at 10:30 and 4:00?', o: ['To waste time', 'To rest eyes and body so we stay healthy and focused', 'Because the system forces us', 'To leave early'], a: 1, why: 'Short breaks reduce eye strain and stiffness and bring focus back.' },
+  { topic: 'Work-life balance', q: 'Which habit protects your evenings with family?', o: ['Answering every message at night', 'Taking all work home', 'Planning tomorrow\'s top 3 tasks before you leave the office', 'Skipping lunch to finish early'], a: 2, why: 'A short plan at the end of the day lets you switch off with a calm mind.' },
+  { topic: 'Work-life balance', q: 'Working long hours every day for months usually leads to…', o: ['Burnout, mistakes and lower results', 'Higher quality work', 'More energy', 'Better health'], a: 0, why: 'Rest is part of performance. Tired people make more mistakes.' },
+  { topic: 'Work-life balance', q: 'A sign of burnout is…', o: ['Feeling energised by new tasks', 'Constant tiredness, low motivation and feeling nothing you do matters', 'Taking a planned holiday', 'Enjoying lunch with colleagues'], a: 1, why: 'If you notice these signs, talk to your manager or the CHO early.' },
+  { topic: 'Work-life balance', q: 'What helps most to finish work within working hours?', o: ['Doing many things at once', 'Saying yes to every request', 'Checking messages every 2 minutes', 'Prioritising, blocking focus time and limiting interruptions'], a: 3, why: 'Focus beats multitasking: one important task at a time.' },
+  { topic: 'Work-life balance', q: 'Your annual leave is…', o: ['Only for emergencies', 'Time to rest and recharge — plan it and use it', 'A sign you are not committed', 'Better saved forever'], a: 1, why: 'Planned leave keeps you healthy and productive over the year.' },
+  { topic: 'Work-life balance', q: 'How much sleep do most adults need to work well?', o: ['4–5 hours', 'About 7–9 hours', '10–12 hours', 'It does not matter'], a: 1, why: 'Good sleep improves memory, mood and decisions.' },
+  { topic: 'Work-life balance', q: 'A colleague sends you work messages late every night. A healthy response is…', o: ['Agree kindly on times for urgent and non-urgent messages', 'Reply instantly every time', 'Block them', 'Complain to others'], a: 0, why: 'Clear agreements protect everyone\'s rest without hurting the work.' },
+  { topic: 'Work-life balance', q: 'Which lunch break habit is best for your energy?', o: ['Eating at your desk while working', 'Skipping lunch', 'Stepping away from the screen, eating and moving a little', 'Drinking only coffee'], a: 2, why: 'A real break in the middle of the day restores energy for the afternoon.' },
 ];
 const DISTRACT_VALUES = ['Bureaucracy', 'Secrecy', 'Short-term profit at any cost', 'Working alone', 'Waiting for instructions', 'Blame'];
 
@@ -166,37 +187,105 @@ export function useDailyQuestions(): DQ[] {
   return interleave(out);
 }
 
-/** Lesson of the day + three questions of the day on the Today page. */
+/** Lesson of the day + three questions of the day on the Today page.
+ * Every answer is saved (who, which day, right or wrong). A person never gets a question they already answered;
+ * an answered question shows its result for a few seconds and then leaves the board. */
 export const DQ_PER_DAY = 3;
+const qkey = (q: DQ) => `${q.topic}|${q.q}|${q.o[q.a]}`.slice(0, 500);
+const ymdL = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+type Ans = { qkey: string; day: string; pick: number; correct: boolean; user_id?: string; position_id?: string | null; topic?: string | null };
+const LOCAL = 'dq-answers';
+const readLocal = (): Ans[] => { try { return JSON.parse(localStorage.getItem(LOCAL) || '[]'); } catch { return []; } };
+const ADMIN_ROLES = ['super_admin', 'group_strategy'];
+
 export function LessonCard() {
-  const now = useNow(); const l = lessonToday(now); const qs = useDailyQuestions();
-  const day = Math.floor(new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 86400000);
-  const today = Array.from({ length: DQ_PER_DAY }, (_, k) => qs[(((day * DQ_PER_DAY + k) % qs.length) + qs.length) % qs.length]);
-  const key = (k: number) => `dq-${now.toDateString()}-${k}`;
-  const [picks, setPicks] = useState<(number | null)[]>(() => today.map((_, k) => { try { const v = localStorage.getItem(key(k)); return v == null ? null : Number(v); } catch { return null; } }));
-  const [streak, setStreak] = useState<number>(() => { try { return Number(localStorage.getItem('dq-streak') || 0); } catch { return 0; } });
-  const answer = (k: number, i: number) => { if (picks[k] != null) return; const next = picks.map((v, j) => j === k ? i : v); setPicks(next);
-    try { localStorage.setItem(key(k), String(i));
-      if (next.every(v => v != null)) { const y = new Date(now); y.setDate(y.getDate() - 1); const cont = localStorage.getItem('dq-last-done') === y.toDateString();
-        const n = cont ? streak + 1 : 1; setStreak(n); localStorage.setItem('dq-streak', String(n)); localStorage.setItem('dq-last-done', now.toDateString()); } } catch { /* storage not available */ } };
-  const done = picks.filter(v => v != null).length; const right = today.filter((q, k) => picks[k] === q.a).length;
+  const { user, me, role } = useData();
+  const now = useNow(); const l = lessonToday(now); const qs = useDailyQuestions(); const today = ymdL(now);
+  const [mine, setMine] = useState<Ans[] | null>(null);
+  const [offline, setOffline] = useState(false);
+  const [sel, setSel] = useState<Record<string, number>>({}); const [saving, setSaving] = useState(false); const [err, setErr] = useState<string | null>(null);
+  useEffect(() => { let on = true;
+    sb.from('quiz_answers').select('qkey,day,pick,correct').eq('user_id', user.id).then(({ data, error }) => { if (!on) return; if (error) { setOffline(true); setMine(readLocal()); } else setMine((data || []) as Ans[]); });
+    return () => { on = false; }; }, [user.id]);
+
+  // Today's three: questions I have not answered before today (when all are answered, the oldest come back)
+  const all = mine || [];
+  const before = new Map(all.filter(a => a.day < today).map(a => [a.qkey, a.day]));
+  const dayN = Math.floor(new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() / 86400000);
+  let pool = qs.filter(q => !before.has(qkey(q)));
+  if (pool.length < DQ_PER_DAY) pool = [...pool, ...qs.filter(q => before.has(qkey(q))).sort((a, b) => String(before.get(qkey(a))).localeCompare(String(before.get(qkey(b)))))];
+  const start = pool.length ? (((dayN * DQ_PER_DAY) % pool.length) + pool.length) % pool.length : 0;
+  const todayQs = Array.from({ length: Math.min(DQ_PER_DAY, pool.length) }, (_, k) => pool[(start + k) % pool.length]);
+  const ansToday = (q: DQ) => all.find(a => a.qkey === qkey(q) && a.day === today);
+  // questions still to answer today; submitted ones leave the board
+  const show = todayQs.filter(q => !ansToday(q));
+  const chosen = show.filter(q => sel[qkey(q)] != null).length;
+
+  // days in a row with at least one answer
+  const days = new Set(all.map(a => a.day)); let streak = 0; const d = new Date(now); if (!days.has(today)) d.setDate(d.getDate() - 1);
+  while (days.has(ymdL(d))) { streak++; d.setDate(d.getDate() - 1); }
+
+  /** Save all of today's chosen answers at once. Right or wrong is stored, not shown. */
+  const submit = async () => {
+    if (saving || chosen < show.length) return; setSaving(true); setErr(null);
+    const rows: Ans[] = show.map(q => ({ qkey: qkey(q), day: today, pick: sel[qkey(q)], correct: sel[qkey(q)] === q.a, topic: q.topic }));
+    const next = [...all.filter(a => !rows.some(r => r.qkey === a.qkey)), ...rows];
+    if (offline) { try { localStorage.setItem(LOCAL, JSON.stringify(next)); } catch { /* storage not available */ } setMine(next); setSel({}); setSaving(false); return; }
+    const { error } = await sb.from('quiz_answers').upsert(rows.map(r => ({ ...r, user_id: user.id, position_id: me?.id ?? null })), { onConflict: 'user_id,qkey' });
+    if (error) setErr('Could not submit. Please try again.'); else { setMine(next); setSel({}); }
+    setSaving(false);
+  };
+
   return <section className="lsec"><h3>Learn with us · {DQ_PER_DAY} questions of the day</h3>
     <div className="lcard">
       <div className="row" style={{ gap: 10, alignItems: 'center', marginBottom: 6 }}><span style={{ fontSize: 26 }} aria-hidden>🧠</span>
-        <b style={{ flex: 1 }}>{done < DQ_PER_DAY ? `Answered ${done} of ${DQ_PER_DAY}` : `Today: ${right} of ${DQ_PER_DAY} correct${right === DQ_PER_DAY ? ' — excellent! 🎉' : ''}`}</b>
+        <b style={{ flex: 1 }}>{mine == null ? 'Loading…' : show.length ? `Choose your answers · ${chosen} of ${show.length}` : '✅ Submitted for today'}</b>
         {streak > 1 && <span className="mini">🔥 {streak} days in a row</span>}</div>
-      {today.map((q, k) => { const pick = picks[k];
-        return <div key={k} style={{ borderTop: k ? '1px solid var(--line)' : undefined, paddingTop: k ? 12 : 4, marginTop: k ? 12 : 0 }}>
+      {mine != null && show.map((q, k) => { const pick = sel[qkey(q)];
+        return <div key={qkey(q)} style={{ borderTop: k ? '1px solid var(--line)' : undefined, paddingTop: k ? 12 : 4, marginTop: k ? 12 : 0 }}>
           <div className="mini" style={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em', marginBottom: 4 }}>Question {k + 1} · {q.topic}</div>
           <b style={{ fontSize: 16, display: 'block', marginBottom: 8 }}>{q.q}</b>
-          <div style={{ display: 'grid', gap: 8 }}>{q.o.map((t, i) => { const ok = pick != null && i === q.a, bad = pick === i && i !== q.a;
-            return <button key={i} className="btn" disabled={pick != null} onClick={() => answer(k, i)} style={{ textAlign: 'left', justifyContent: 'flex-start', whiteSpace: 'normal', height: 'auto', padding: '8px 12px', opacity: 1, ...(ok ? { background: '#dff2e8', borderColor: '#1d7f55', color: '#1d7f55', fontWeight: 700 } : bad ? { background: '#fbe1db', borderColor: '#b63a26', color: '#b63a26' } : {}) }}>{ok ? '✓ ' : bad ? '✕ ' : ''}{t}</button>; })}</div>
-          {pick != null && <p style={{ margin: '8px 0 0' }}><b>{pick === q.a ? 'Correct! ' : 'Not quite. '}</b>{q.why}</p>}
+          <div style={{ display: 'grid', gap: 8 }} role="radiogroup">{q.o.map((t, i) => { const on = pick === i;
+            return <button key={i} className="btn" role="radio" aria-checked={on} onClick={() => setSel(m => ({ ...m, [qkey(q)]: i }))} style={{ textAlign: 'left', justifyContent: 'flex-start', whiteSpace: 'normal', height: 'auto', padding: '8px 12px', ...(on ? { background: '#dcebee', borderColor: '#0f4c5c', color: '#0f4c5c', fontWeight: 700 } : {}) }}>{on ? '● ' : '○ '}{t}</button>; })}</div>
         </div>; })}
-      {done === 0 && <p className="mini" style={{ margin: '10px 0 0' }}>Tap your answers. New questions come every day.</p>}
+      {mine != null && show.length > 0 && <div className="row" style={{ gap: 10, alignItems: 'center', marginTop: 14 }}>
+        <button className="btn pri" disabled={saving || chosen < show.length} onClick={submit}>{saving ? 'Submitting…' : 'Submit answers'}</button>
+        <span className="mini" style={{ flex: 1 }}>{chosen < show.length ? `Answer all ${show.length} questions to submit.` : 'You can change your choices until you submit.'}</span></div>}
+      {err && <p className="mini" style={{ color: '#b63a26', margin: '6px 0 0' }}>{err}</p>}
+      {mine != null && todayQs.length > 0 && show.length === 0 && <p style={{ margin: '4px 0 0' }}>Thank you. New questions come tomorrow — you never get the same question twice.</p>}
+      {ADMIN_ROLES.includes(role) && !offline && <QuizWho />}
       <div style={{ borderTop: '1px solid var(--line)', marginTop: 14, paddingTop: 10 }} className="row"><span aria-hidden style={{ fontSize: 20 }}>📘</span><span style={{ flex: 1 }}><b>{l.t}:</b> {l.b}</span></div>
       <div className="mini" style={{ marginTop: 6 }}>— Corporate Strategy Office</div>
     </div></section>;
+}
+
+/** Group Strategy and admins: who answered the daily questions on a given day. */
+function QuizWho() {
+  const { db } = useData(); const [open, setOpen] = useState(false); const [day, setDay] = useState(() => ymdL(new Date()));
+  const [rows, setRows] = useState<Ans[] | null>(null);
+  useEffect(() => { if (!open) return; let on = true; setRows(null);
+    sb.from('quiz_answers').select('user_id,position_id,qkey,day,pick,correct').eq('day', day).then(({ data }) => { if (on) setRows((data || []) as Ans[]); });
+    return () => { on = false; }; }, [open, day]);
+  if (!db) return null;
+  const people = (db.positions_all || db.positions).filter(p => p.user_id);
+  const who = (uid: string, pid?: string | null) => { const p = (pid && people.find(x => x.id === pid)) || people.find(x => x.user_id === uid);
+    const org = p ? db.org_units.find(o => o.id === p.org_unit_id)?.name : ''; return { name: p?.holder_name || p?.title || 'Unknown person', org: org || '' }; };
+  const by = new Map<string, Ans[]>(); (rows || []).forEach(r => { const k = r.user_id || ''; (by.get(k) || by.set(k, []).get(k)!).push(r); });
+  const list = [...by.entries()].map(([uid, a]) => ({ uid, ...who(uid, a[0]?.position_id), n: a.length, ok: a.filter(x => x.correct).length })).sort((a, b) => b.ok - a.ok || a.name.localeCompare(b.name));
+  const notYet = [...new Map(people.filter(p => p.status !== 'Archived' && !by.has(p.user_id)).map(p => [p.user_id, p])).values()];
+  return <div style={{ borderTop: '1px solid var(--line)', marginTop: 14, paddingTop: 10 }}>
+    <button className="btn sm" onClick={() => setOpen(o => !o)}>👥 Who answered {open ? '▲' : '▼'}</button>
+    {open && <div style={{ marginTop: 8 }}>
+      <div className="row" style={{ gap: 8, alignItems: 'center', marginBottom: 6 }}><input type="date" value={day} max={ymdL(new Date())} onChange={e => e.target.value && setDay(e.target.value)} />
+        <span className="mini">{rows == null ? 'Loading…' : `${list.length} answered · ${notYet.length} not yet`}</span></div>
+      {rows != null && list.length === 0 && <p className="mini" style={{ margin: 0 }}>Nobody has answered on this day yet.</p>}
+      {list.map(p => <div key={p.uid} className="row" style={{ gap: 8, padding: '4px 0', borderBottom: '1px solid var(--line)' }}>
+        <span style={{ flex: 1 }}><b>{p.name}</b>{p.org && <span className="mini"> · {p.org}</span>}</span>
+        <span className="mini" style={{ fontFamily: 'IBM Plex Mono, monospace' }}>{p.ok} of {p.n} correct</span></div>)}
+      {rows != null && notYet.length > 0 && <details style={{ marginTop: 6 }}><summary className="mini">Not answered yet ({notYet.length})</summary>
+        <p className="mini" style={{ margin: '4px 0 0' }}>{notYet.map(p => p.holder_name || p.title).join(' · ')}</p></details>}
+    </div>}
+  </div>;
 }
 
 /** "Do you know?" questions built live from the Group's vision, mission, values and pillars in the Strategy builder. */
