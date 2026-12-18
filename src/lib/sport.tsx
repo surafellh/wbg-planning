@@ -203,7 +203,7 @@ export function LessonCard() {
   const now = useNow(); const l = lessonToday(now); const qs = useDailyQuestions(); const today = ymdL(now);
   const [mine, setMine] = useState<Ans[] | null>(null);
   const [offline, setOffline] = useState(false);
-  const [fresh, setFresh] = useState<string[]>([]);
+  const [sel, setSel] = useState<Record<string, number>>({}); const [saving, setSaving] = useState(false); const [err, setErr] = useState<string | null>(null);
   useEffect(() => { let on = true;
     sb.from('quiz_answers').select('qkey,day,pick,correct').eq('user_id', user.id).then(({ data, error }) => { if (!on) return; if (error) { setOffline(true); setMine(readLocal()); } else setMine((data || []) as Ans[]); });
     return () => { on = false; }; }, [user.id]);
@@ -217,38 +217,42 @@ export function LessonCard() {
   const start = pool.length ? (((dayN * DQ_PER_DAY) % pool.length) + pool.length) % pool.length : 0;
   const todayQs = Array.from({ length: Math.min(DQ_PER_DAY, pool.length) }, (_, k) => pool[(start + k) % pool.length]);
   const ansToday = (q: DQ) => all.find(a => a.qkey === qkey(q) && a.day === today);
-  const done = todayQs.filter(ansToday).length; const right = todayQs.filter(q => ansToday(q)?.correct).length;
-  const show = todayQs.filter(q => !ansToday(q) || fresh.includes(qkey(q)));
+  // questions still to answer today; submitted ones leave the board
+  const show = todayQs.filter(q => !ansToday(q));
+  const chosen = show.filter(q => sel[qkey(q)] != null).length;
 
   // days in a row with at least one answer
   const days = new Set(all.map(a => a.day)); let streak = 0; const d = new Date(now); if (!days.has(today)) d.setDate(d.getDate() - 1);
   while (days.has(ymdL(d))) { streak++; d.setDate(d.getDate() - 1); }
 
-  const answer = async (q: DQ, i: number) => {
-    const k = qkey(q); if (ansToday(q)) return;
-    const row: Ans = { qkey: k, day: today, pick: i, correct: i === q.a };
-    const next = [...all.filter(a => a.qkey !== k), row]; setMine(next); setFresh(f => [...f, k]);
-    setTimeout(() => setFresh(f => f.filter(x => x !== k)), 7000);
-    if (offline) { try { localStorage.setItem(LOCAL, JSON.stringify(next)); } catch { /* storage not available */ } return; }
-    await sb.from('quiz_answers').upsert({ ...row, user_id: user.id, position_id: me?.id ?? null, topic: q.topic }, { onConflict: 'user_id,qkey' });
+  /** Save all of today's chosen answers at once. Right or wrong is stored, not shown. */
+  const submit = async () => {
+    if (saving || chosen < show.length) return; setSaving(true); setErr(null);
+    const rows: Ans[] = show.map(q => ({ qkey: qkey(q), day: today, pick: sel[qkey(q)], correct: sel[qkey(q)] === q.a, topic: q.topic }));
+    const next = [...all.filter(a => !rows.some(r => r.qkey === a.qkey)), ...rows];
+    if (offline) { try { localStorage.setItem(LOCAL, JSON.stringify(next)); } catch { /* storage not available */ } setMine(next); setSel({}); setSaving(false); return; }
+    const { error } = await sb.from('quiz_answers').upsert(rows.map(r => ({ ...r, user_id: user.id, position_id: me?.id ?? null })), { onConflict: 'user_id,qkey' });
+    if (error) setErr('Could not submit. Please try again.'); else { setMine(next); setSel({}); }
+    setSaving(false);
   };
 
   return <section className="lsec"><h3>Learn with us · {DQ_PER_DAY} questions of the day</h3>
     <div className="lcard">
       <div className="row" style={{ gap: 10, alignItems: 'center', marginBottom: 6 }}><span style={{ fontSize: 26 }} aria-hidden>🧠</span>
-        <b style={{ flex: 1 }}>{mine == null ? 'Loading…' : done < todayQs.length ? `Answered ${done} of ${todayQs.length}` : `Today: ${right} of ${todayQs.length} correct${right === todayQs.length ? ' — excellent! 🎉' : ''}`}</b>
+        <b style={{ flex: 1 }}>{mine == null ? 'Loading…' : show.length ? `Choose your answers · ${chosen} of ${show.length}` : '✅ Submitted for today'}</b>
         {streak > 1 && <span className="mini">🔥 {streak} days in a row</span>}</div>
-      {mine != null && show.map((q, k) => { const a = ansToday(q); const pick = a ? a.pick : null;
+      {mine != null && show.map((q, k) => { const pick = sel[qkey(q)];
         return <div key={qkey(q)} style={{ borderTop: k ? '1px solid var(--line)' : undefined, paddingTop: k ? 12 : 4, marginTop: k ? 12 : 0 }}>
-          <div className="mini" style={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em', marginBottom: 4 }}>Question {todayQs.indexOf(q) + 1} · {q.topic}</div>
+          <div className="mini" style={{ fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.04em', marginBottom: 4 }}>Question {k + 1} · {q.topic}</div>
           <b style={{ fontSize: 16, display: 'block', marginBottom: 8 }}>{q.q}</b>
-          <div style={{ display: 'grid', gap: 8 }}>{q.o.map((t, i) => { const ok = pick != null && i === q.a, bad = pick === i && i !== q.a;
-            return <button key={i} className="btn" disabled={pick != null} onClick={() => answer(q, i)} style={{ textAlign: 'left', justifyContent: 'flex-start', whiteSpace: 'normal', height: 'auto', padding: '8px 12px', opacity: 1, ...(ok ? { background: '#dff2e8', borderColor: '#1d7f55', color: '#1d7f55', fontWeight: 700 } : bad ? { background: '#fbe1db', borderColor: '#b63a26', color: '#b63a26' } : {}) }}>{ok ? '✓ ' : bad ? '✕ ' : ''}{t}</button>; })}</div>
-          {pick != null && <div className="row" style={{ margin: '8px 0 0', gap: 8, alignItems: 'flex-start' }}><p style={{ margin: 0, flex: 1 }}><b>{pick === q.a ? 'Correct! ' : 'Not quite. '}</b>{q.why}</p>
-            <button className="btn sm" onClick={() => setFresh(f => f.filter(x => x !== qkey(q)))}>Got it</button></div>}
+          <div style={{ display: 'grid', gap: 8 }} role="radiogroup">{q.o.map((t, i) => { const on = pick === i;
+            return <button key={i} className="btn" role="radio" aria-checked={on} onClick={() => setSel(m => ({ ...m, [qkey(q)]: i }))} style={{ textAlign: 'left', justifyContent: 'flex-start', whiteSpace: 'normal', height: 'auto', padding: '8px 12px', ...(on ? { background: '#dcebee', borderColor: '#0f4c5c', color: '#0f4c5c', fontWeight: 700 } : {}) }}>{on ? '● ' : '○ '}{t}</button>; })}</div>
         </div>; })}
-      {mine != null && todayQs.length > 0 && show.length === 0 && <p style={{ margin: '4px 0 0' }}>✅ All done for today. New questions come tomorrow.</p>}
-      {mine != null && done === 0 && <p className="mini" style={{ margin: '10px 0 0' }}>Tap your answers. New questions come every day — you never get the same question twice.</p>}
+      {mine != null && show.length > 0 && <div className="row" style={{ gap: 10, alignItems: 'center', marginTop: 14 }}>
+        <button className="btn pri" disabled={saving || chosen < show.length} onClick={submit}>{saving ? 'Submitting…' : 'Submit answers'}</button>
+        <span className="mini" style={{ flex: 1 }}>{chosen < show.length ? `Answer all ${show.length} questions to submit.` : 'You can change your choices until you submit.'}</span></div>}
+      {err && <p className="mini" style={{ color: '#b63a26', margin: '6px 0 0' }}>{err}</p>}
+      {mine != null && todayQs.length > 0 && show.length === 0 && <p style={{ margin: '4px 0 0' }}>Thank you. New questions come tomorrow — you never get the same question twice.</p>}
       {ADMIN_ROLES.includes(role) && !offline && <QuizWho />}
       <div style={{ borderTop: '1px solid var(--line)', marginTop: 14, paddingTop: 10 }} className="row"><span aria-hidden style={{ fontSize: 20 }}>📘</span><span style={{ flex: 1 }}><b>{l.t}:</b> {l.b}</span></div>
       <div className="mini" style={{ marginTop: 6 }}>— Corporate Strategy Office</div>
