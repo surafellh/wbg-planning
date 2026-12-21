@@ -1,5 +1,5 @@
 name: Sync weekly tracker tasks
-# Copies the latest state of every weekly tracker task into the Planning app (Demo; Live for units already loaded),
+# Copies the latest state of every weekly tracker task into the Planning app (Live for every unit, plus a copy in Demo),
 # then suggests the monthly activity each task delivers. The shared secret is the repo secret SYNC_TOKEN.
 on:
   schedule:
