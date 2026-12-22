@@ -119,11 +119,11 @@ export function StrategyBuilder() {
   if (!db || !unit) return null; const group = scope === 'group';
   const pillars = (group ? db.group_pillars : db.unit_pillars.filter(p => p.unit_id === unit)).slice().sort((a, b) => a.sort - b.sort);
   const goalsOf = (pid: string) => (group ? db.group_goals : db.unit_goals).filter(g => g.pillar_id === pid).sort((a, b) => a.sort - b.sort);
-  const st = db.strategy_statements.find(s => s.unit_id === (group ? db.org_units.find(o => o.kind === 'group')?.id : unit));
+  const groupId = db.org_units.find(o => o.kind === 'group')?.id as string | undefined; const st = db.strategy_statements.find(s => s.unit_id === (group ? groupId : unit));
   return <Page title="Strategy builder" desc={`Edit the strategic identity, ${t('pillar', true).toLowerCase()} and ${t('goal', true).toLowerCase()}, and link unit goals to Group goals.`} help={<><h3>What this page is for</h3><p>The unit's strategy: vision, mission and values, its <b>pillars</b>, and the <b>strategic goals</b> under each pillar. Click a goal to change its pillar, its weight in the pillar, the Group goal it serves, and the objectives that deliver it. A unit can put a goal under any Group pillar — the pillar is added to the unit when you save.</p><p><b>Weights</b>: the goals of one pillar should add up to 100%. The pillar's score is the weighted score of its goals.</p><p>"To confirm" marks links proposed from the strategy documents; Group Strategy confirms them with the unit.</p></>}>
     <Cmd right={<>{can('approve') && <Seg value={scope} options={[['unit', 'Unit strategy'], ['group', 'Group strategy']]} onChange={setScope} />}<button className="btn pri" onClick={() => setPm({})}>+ {t('pillar')}</button></>} />
     {!group && byId(db.org_units, unit)?.unit_type === 'function' && <div className="banner">{byId(db.org_units, unit)?.name} is a <b>corporate function</b>: it uses the Group strategy. Its objectives link straight to Group goals (Objective planner → + Objective), and the pillars below are kept automatically as mirrors of the Group pillars it serves. Weights and contributions are set in Insights → Group view.</div>}
-    <div className="card"><div className="row"><h3 style={{ flex: 1 }}>Identity</h3><Link to="/insights/strategy">View →</Link></div><div className="mini"><b>Vision:</b> {st?.vision || '—'}</div><div className="mini"><b>Mission:</b> {st?.mission || '—'}</div><div className="mini"><b>Values:</b> {(st?.values || []).map((v: Row) => v.name).join(', ') || '—'}</div>{!group && <div className="row" style={{ marginTop: 6 }}><button className="btn sm" onClick={() => setIdm(true)}>Edit vision, mission and values</button></div>}</div>
+    <div className="card"><div className="row"><h3 style={{ flex: 1 }}>Identity</h3><Link to="/insights/strategy">View →</Link></div><div className="mini"><b>Vision:</b> {st?.vision || '—'}</div><div className="mini"><b>Mission:</b> {st?.mission || '—'}</div><div className="mini"><b>Values:</b> {(st?.values || []).map((v: Row) => v.name).join(', ') || '—'}</div>{(!group || groupId) && <div className="row" style={{ marginTop: 6 }}><button className="btn sm" onClick={() => setIdm(true)}>{group ? 'Edit Group vision, mission and values' : 'Edit vision, mission and values'}</button></div>}</div>
     {pillars.map(p => { const gw = goalsOf(p.id).reduce((s0, g) => s0 + (Number(g.weight) || 0), 0); return <div key={p.id} className="card"><div className="row"><b style={{ flex: 1 }}>{p.code} · {p.name}</b><MoreMenu items={[{ label: '+ ' + t('goal'), onClick: () => setGm({ pillar_id: p.id }) }, { label: 'Edit ' + t('pillar').toLowerCase(), onClick: () => setPm(p) }]} /></div>
       {goalsOf(p.id).length > 1 && <WeightSplit label={`${t('goal', true)} in the ${t('pillar').toLowerCase()}`} parts={goalsOf(p.id).map(g => ({ name: `${g.code || ''} ${g.name}`, w: g.weight }))} />}
       {p.description && <div className="mini">{p.description}</div>}
@@ -134,7 +134,7 @@ export function StrategyBuilder() {
     {!pillars.length && <Empty>No {t('pillar', true).toLowerCase()} yet.</Empty>}
     {pm && <PillarModal init={pm} unit={unit} group={group} onClose={() => setPm(null)} />}
     {gm && <GoalModal init={gm} unit={unit} group={group} onClose={() => setGm(null)} />}
-    {idm && <IdentityModal unit={unit} onClose={() => setIdm(false)} />}
+    {idm && <IdentityModal unit={group && groupId ? groupId : unit} onClose={() => setIdm(false)} />}
   </Page>;
 }
 
