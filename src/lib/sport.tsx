@@ -193,7 +193,7 @@ export function useDailyQuestions(): DQ[] {
 export const DQ_PER_DAY = 3;
 const qkey = (q: DQ) => `${q.topic}|${q.q}|${q.o[q.a]}`.slice(0, 500);
 const ymdL = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-type Ans = { qkey: string; day: string; pick: number; correct: boolean; user_id?: string; position_id?: string | null; topic?: string | null };
+type Ans = { qkey: string; day: string; pick: number; correct: boolean; user_id?: string; position_id?: string | null; topic?: string | null; created_at?: string };
 const LOCAL = 'dq-answers';
 const readLocal = (): Ans[] => { try { return JSON.parse(localStorage.getItem(LOCAL) || '[]'); } catch { return []; } };
 const ADMIN_ROLES = ['super_admin', 'group_strategy'];
@@ -225,7 +225,12 @@ export function LessonCard() {
   const days = new Set(all.map(a => a.day)); let streak = 0; const d = new Date(now); if (!days.has(today)) d.setDate(d.getDate() - 1);
   while (days.has(ymdL(d))) { streak++; d.setDate(d.getDate() - 1); }
 
-  /** Save all of today's chosen answers at once. Right or wrong is stored, not shown. */
+  // my score: today and all time
+  const todayAns = all.filter(a => a.day === today); const okToday = todayAns.filter(a => a.correct).length;
+  const okAll = all.filter(a => a.correct).length; const pctAll = all.length ? Math.round(okAll * 100 / all.length) : 0;
+  const byKey = new Map(qs.map(q => [qkey(q), q]));
+
+  /** Save all of today's chosen answers at once; the score and the right answers show after submitting. */
   const submit = async () => {
     if (saving || chosen < show.length) return; setSaving(true); setErr(null);
     const rows: Ans[] = show.map(q => ({ qkey: qkey(q), day: today, pick: sel[qkey(q)], correct: sel[qkey(q)] === q.a, topic: q.topic }));
@@ -252,7 +257,23 @@ export function LessonCard() {
         <button className="btn pri" disabled={saving || chosen < show.length} onClick={submit}>{saving ? 'Submitting…' : 'Submit answers'}</button>
         <span className="mini" style={{ flex: 1 }}>{chosen < show.length ? `Answer all ${show.length} questions to submit.` : 'You can change your choices until you submit.'}</span></div>}
       {err && <p className="mini" style={{ color: '#b63a26', margin: '6px 0 0' }}>{err}</p>}
-      {mine != null && todayQs.length > 0 && show.length === 0 && <p style={{ margin: '4px 0 0' }}>Thank you. New questions come tomorrow — you never get the same question twice.</p>}
+      {mine != null && show.length === 0 && todayAns.length > 0 && <div style={{ marginTop: 6 }}>
+        <div className="row" style={{ gap: 10, flexWrap: 'wrap' }}>
+          <div style={{ flex: 1, minWidth: 130, borderRadius: 10, padding: '8px 12px', background: okToday === todayAns.length ? '#dff2e8' : okToday ? '#fbefcc' : '#fbe1db', color: okToday === todayAns.length ? '#1d7f55' : okToday ? '#9a6a00' : '#b63a26' }}>
+            <div className="mini" style={{ color: 'inherit', fontWeight: 700 }}>YOUR SCORE TODAY</div>
+            <b style={{ fontSize: 22, fontFamily: 'IBM Plex Mono, monospace' }}>{okToday} / {todayAns.length}</b></div>
+          <div style={{ flex: 1, minWidth: 130, borderRadius: 10, padding: '8px 12px', background: '#dcebee', color: '#0f4c5c' }}>
+            <div className="mini" style={{ color: 'inherit', fontWeight: 700 }}>ALL TIME</div>
+            <b style={{ fontSize: 22, fontFamily: 'IBM Plex Mono, monospace' }}>{okAll} / {all.length}</b> <span className="mini" style={{ color: 'inherit' }}>({pctAll}%)</span></div>
+        </div>
+        {todayAns.map(a => { const q = byKey.get(a.qkey); if (!q) return null;
+          return <div key={a.qkey} style={{ borderTop: '1px solid var(--line)', marginTop: 10, paddingTop: 8 }}>
+            <b style={{ display: 'block', marginBottom: 4 }}>{a.correct ? '✅' : '❌'} {q.q}</b>
+            {!a.correct && <div className="mini">Your answer: {q.o[a.pick]}</div>}
+            <div className="mini" style={{ color: '#1d7f55', fontWeight: 700 }}>Right answer: {q.o[q.a]}</div>
+            <div className="mini">{q.why}</div></div>; })}
+        <p style={{ margin: '10px 0 0' }}>Thank you. New questions come tomorrow — you never get the same question twice.</p></div>}
+      {ADMIN_ROLES.includes(role) && offline && <p className="mini" style={{ color: '#b63a26', margin: '8px 0 0' }}>⚠ Answers are saved only on this device: the quiz_answers table is missing in the database (run migration 059), so “Who answered” can't show anyone yet.</p>}
       {ADMIN_ROLES.includes(role) && !offline && <QuizWho />}
       <div style={{ borderTop: '1px solid var(--line)', marginTop: 14, paddingTop: 10 }} className="row"><span aria-hidden style={{ fontSize: 20 }}>📘</span><span style={{ flex: 1 }}><b>{l.t}:</b> {l.b}</span></div>
       <div className="mini" style={{ marginTop: 6 }}>— Corporate Strategy Office</div>
@@ -261,17 +282,17 @@ export function LessonCard() {
 
 /** Group Strategy and admins: who answered the daily questions on a given day. */
 function QuizWho() {
-  const { db } = useData(); const [open, setOpen] = useState(false); const [day, setDay] = useState(() => ymdL(new Date()));
+  const { db } = useData(); const [open, setOpen] = useState(true); const [day, setDay] = useState(() => ymdL(new Date()));
   const [rows, setRows] = useState<Ans[] | null>(null);
   useEffect(() => { if (!open) return; let on = true; setRows(null);
-    sb.from('quiz_answers').select('user_id,position_id,qkey,day,pick,correct').eq('day', day).then(({ data }) => { if (on) setRows((data || []) as Ans[]); });
+    sb.from('quiz_answers').select('user_id,position_id,qkey,day,pick,correct,created_at').eq('day', day).then(({ data }) => { if (on) setRows((data || []) as Ans[]); });
     return () => { on = false; }; }, [open, day]);
   if (!db) return null;
   const people = (db.positions_all || db.positions).filter(p => p.user_id);
   const who = (uid: string, pid?: string | null) => { const p = (pid && people.find(x => x.id === pid)) || people.find(x => x.user_id === uid);
     const org = p ? db.org_units.find(o => o.id === p.org_unit_id)?.name : ''; return { name: p?.holder_name || p?.title || 'Unknown person', org: org || '' }; };
   const by = new Map<string, Ans[]>(); (rows || []).forEach(r => { const k = r.user_id || ''; (by.get(k) || by.set(k, []).get(k)!).push(r); });
-  const list = [...by.entries()].map(([uid, a]) => ({ uid, ...who(uid, a[0]?.position_id), n: a.length, ok: a.filter(x => x.correct).length })).sort((a, b) => b.ok - a.ok || a.name.localeCompare(b.name));
+  const list = [...by.entries()].map(([uid, a]) => ({ uid, ...who(uid, a[0]?.position_id), n: a.length, ok: a.filter(x => x.correct).length, at: a.map(x => x.created_at || '').sort()[0] })).sort((a, b) => b.ok - a.ok || a.name.localeCompare(b.name));
   const notYet = [...new Map(people.filter(p => p.status !== 'Archived' && !by.has(p.user_id)).map(p => [p.user_id, p])).values()];
   return <div style={{ borderTop: '1px solid var(--line)', marginTop: 14, paddingTop: 10 }}>
     <button className="btn sm" onClick={() => setOpen(o => !o)}>👥 Who answered {open ? '▲' : '▼'}</button>
@@ -281,6 +302,7 @@ function QuizWho() {
       {rows != null && list.length === 0 && <p className="mini" style={{ margin: 0 }}>Nobody has answered on this day yet.</p>}
       {list.map(p => <div key={p.uid} className="row" style={{ gap: 8, padding: '4px 0', borderBottom: '1px solid var(--line)' }}>
         <span style={{ flex: 1 }}><b>{p.name}</b>{p.org && <span className="mini"> · {p.org}</span>}</span>
+        {p.at && <span className="mini" style={{ fontFamily: 'IBM Plex Mono, monospace' }}>{new Date(p.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}</span>}
         <span className="mini" style={{ fontFamily: 'IBM Plex Mono, monospace' }}>{p.ok} of {p.n} correct</span></div>)}
       {rows != null && notYet.length > 0 && <details style={{ marginTop: 6 }}><summary className="mini">Not answered yet ({notYet.length})</summary>
         <p className="mini" style={{ margin: '4px 0 0' }}>{notYet.map(p => p.holder_name || p.title).join(' · ')}</p></details>}
