@@ -218,7 +218,9 @@ export function LessonCard() {
   const todayQs = Array.from({ length: Math.min(DQ_PER_DAY, pool.length) }, (_, k) => pool[(start + k) % pool.length]);
   const ansToday = (q: DQ) => all.find(a => a.qkey === qkey(q) && a.day === today);
   // questions still to answer today; submitted ones leave the board
-  const show = todayQs.filter(q => !ansToday(q));
+  // (never more than three a day, even if the question list changes during the day)
+  const doneToday = all.filter(a => a.day === today).length;
+  const show = todayQs.filter(q => !ansToday(q)).slice(0, Math.max(0, DQ_PER_DAY - doneToday));
   const chosen = show.filter(q => sel[qkey(q)] != null).length;
 
   // days in a row with at least one answer
