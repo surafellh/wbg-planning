@@ -1,14 +1,14 @@
 import { useMemo, useState } from 'react';
 import { useData, byId, isVacant, visiblePositionIds, ROLE_NAME, type Row } from '../../lib/data';
 import { personOkrs, hasOkrWork, krState, objScore, activityDue, plannedIn, fmt, pct } from '../../lib/calc';
-import { Page, Cmd, Ring, Bar, Empty, PeriodPicker, usePeriod, Seg } from '../../lib/ui';
-import { KrDrawer, PersonCascade } from '../Goals';
+import { Page, Cmd, Ring, Bar, Empty, PeriodPicker, usePeriod } from '../../lib/ui';
+import { KrDrawer } from '../Goals';
 
 const LV: Record<string, string> = { unit: 'Unit', department: 'Department', division: 'Division', individual: 'Personal' };
 
 /** OKRs by person, uncluttered: objective → key result → activity, for one person or for everyone in the leader's scope. */
 export default function MyOkrs() {
-  const { db, me, role, unit } = useData(); const [p, setP] = usePeriod(); const [who, setWho] = useState<string>('me'); const [kr, setKr] = useState<string | null>(null); const [tree, setTree] = useState(false);
+  const { db, me, role, unit } = useData(); const [p, setP] = usePeriod(); const [who, setWho] = useState<string>('me'); const [kr, setKr] = useState<string | null>(null);
   const lead = !!me && role !== 'employee' && role !== 'none'; const group = ['super_admin', 'group_strategy', 'executive'].includes(role);
   const vis = useMemo(() => db && me ? visiblePositionIds(db, me, role, unit) : new Set<string>(), [db, me, role, unit]);
   if (!db || !me) return null;
@@ -37,8 +37,8 @@ export default function MyOkrs() {
   };
   return <Page title={lead ? 'OKRs by person' : 'My OKRs'} desc="Each objective with its key results, and each key result with its activities, in one view."
     help={<><p>Objective → key results → activities. Click a key result to open its detail. The bars show progress for the period you pick.</p>{lead && <p>Pick a person to see only theirs, or "Everyone" to list them all. {group ? 'Choose the unit at the top first.' : 'You see the people in your department or unit.'}</p>}</>}>
-    <Cmd right={<>{lead && <Seg value={tree ? 'tree' : 'list'} options={[['list', 'One by one'], ['tree', 'Who reports to whom']]} onChange={v => setTree(v === 'tree')} />}{lead && !tree && <select value={who} onChange={e => setWho(e.target.value)}><option value="me">Me</option><option value="all">Everyone ({people.length})</option>{people.filter(x => x.id !== me.id).map(x => <option key={x.id} value={x.id}>{x.holder_name || x.title}</option>)}</select>}<PeriodPicker value={p} onChange={setP} /></>} />
-    {tree && lead && unit ? <PersonCascade unit={group ? unit : me.unit_id} p={p} /> : !sel.length ? <Empty>{who === 'me' ? 'No objectives, key results or activities are linked to you yet.' : 'Nobody to show.'}</Empty> : sel.map(x => <Person key={x.id} pos={x} />)}
+    <Cmd right={<>{lead && <select value={who} onChange={e => setWho(e.target.value)}><option value="me">Me</option><option value="all">Everyone ({people.length})</option>{people.filter(x => x.id !== me.id).map(x => <option key={x.id} value={x.id}>{x.holder_name || x.title}</option>)}</select>}<PeriodPicker value={p} onChange={setP} /></>} />
+    {!sel.length ? <Empty>{who === 'me' ? 'No objectives, key results or activities are linked to you yet.' : 'Nobody to show.'}</Empty> : sel.map(x => <Person key={x.id} pos={x} />)}
     {kr && <KrDrawer id={kr} p={p} onClose={() => setKr(null)} />}
   </Page>;
 }

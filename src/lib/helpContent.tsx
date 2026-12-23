@@ -29,12 +29,12 @@ export const GENERAL_GUIDES: Guide[] = [
         <li><b>Record what I achieved</b> — Work › <L to="/record">Record</L> (weekly tasks: the Weekly tracker).</li>
         <li><b>See what is waiting for me</b> (approvals, messages) — Work › <L to="/inbox">Inbox</L>.</li>
         <li><b>See my own score</b> — Work › <L to="/me">My performance</L>.</li>
-        <li><b>See how my work connects to the strategy</b> — Work › <L to="/strategy">How we cascade</L>.</li>
+        <li><b>See how my work connects to the strategy</b> — Work › <L to="/cascade">Cascade</L>.</li>
         <li><b>See planned vs achieved for the annual activities</b> — Work › <L to="/activities">Activities</L>.</li>
         <li><b>See how my unit or department is doing</b> — Insights › <L to="/insights/overview">Overview</L> or Performance › <L to="/insights/performance">Organisation</L>.</li>
         <li><b>See how each person is doing</b> — Insights › Performance › <L to="/insights/people">People</L>.</li>
         <li><b>Get a report to print or send</b> — Insights › <L to="/insights/reports">Reports</L>, then Print / PDF at the top right.</li>
-        <li><b>See the vision, pillars and goals</b> — Work › <L to="/strategy?view=plan">Strategy & cascade</L>.</li>
+        <li><b>See the vision, pillars and goals</b> — Work › <L to="/strategy">Strategy</L>.</li>
         <li><b>Add or change an objective or key result</b> — Studio › Start here › <L to="/studio/okr">Objective planner</L>.</li>
         <li><b>Change a target</b> — Studio › More planning › <L to="/studio/targets">Targets &amp; progress</L>.</li>
         <li><b>Plan the monthly activities</b> — Studio › Start here › <L to="/studio/activities">Activity plan</L>.</li>
@@ -115,11 +115,15 @@ export const PAGE_QA: Record<string, { name: string; qa: QA }> = {
     ['Why does it say Demo?', 'You are in the practice copy. Press Go to Live in the yellow bar to see the real data.'],
     ['I see “Start here”. What do I do?', 'It means your unit is not loaded into Live yet. A unit head presses Studio › Load my unit once. Others wait for that.'],
   ] },
-  '/strategy': { name: 'Strategy & cascade', qa: [
-    ['What am I looking at?', 'A chain from the big strategy down to your own work: pillar → goal → unit objective → department → division → you. Each level helps the one above.'],
+  '/strategy': { name: 'Strategy', qa: [
+    ['What is this page?', 'The strategic plan: vision, mission, values, pillars and goals of the Group, and the plan of your own unit. Everyone can read it.'],
+    ['Which goals does my unit work on?', 'Goals marked “we serve this”. Switch to the unit plan at the top to see your unit’s own goals.'],
+    ['How does my work connect to it?', 'Open Work › Cascade.'],
+  ] },
+  '/cascade': { name: 'Cascade', qa: [
+    ['Why three views?', 'They show the same objectives along different lines. By strategy: from goal to objective. By department: from unit to department to division. By person: from a head to the people who report to them.'],
     ['What do the rings and percentages mean?', 'How close that item is to its target for the period you picked (Month / Quarter / Half / Year). 100% is fully achieved.'],
-    ['How do I open details?', 'Click an objective. It opens its key results, and click a key result to see the activities behind it.'],
-    ['What is the difference between “My structure” and “Whole unit”?', 'My structure shows only the chain you belong to. Whole unit shows every department in your unit.'],
+    ['What is “My part”?', 'Only the line you belong to. Whole unit shows every department in your unit.'],
     ['Can I change anything here?', 'No, it is for reading. To change an objective go to Studio › Objective planner.'],
   ] },
   '/record': { name: 'Record', qa: [
@@ -194,7 +198,7 @@ export const PAGE_QA: Record<string, { name: string; qa: QA }> = {
     ['How do I get a report?', 'Pick the tab, then the unit and period, then press Print / PDF at the top right.'],
     ['Why do the numbers differ from the ERP?', 'The app scores key results from the activities and deliverables linked to them, which can differ from the ERP’s own totals.'],
   ] },
-  '/insights/group': { name: 'Group view', qa: [
+  '/insights/group': { name: 'Unit contribution', qa: [
     ['What is the Group view?', 'The Group strategy: each pillar, its goals, which units serve each goal and how much each contributes.'],
   ] },
   '/insights/projects': { name: 'Projects', qa: [
@@ -297,7 +301,10 @@ export const PAGE_QA: Record<string, { name: string; qa: QA }> = {
     ['What does it do?', 'Downloads everything as one file, and can put it back if something goes wrong.'],
     ['Is restoring safe?', 'It replaces current data. Take a fresh backup first and ask the admin if unsure.'],
   ] },
-  '/studio/team': { name: 'Team & departments', qa: [
+  '/studio/team': { name: 'Structure & people', qa: [
+    ['How do I bring someone in?', 'Open their department in the diagram, press + Person, and write name, title, role and work email. They get the seat when they sign in with that email.'],
+    ['How do I move a department?', 'Drag its box onto the one it should sit under. People, objectives and results move with it.'],
+    ['How do I change who someone reports to?', 'Choose Reporting lines and drag the person onto the new manager.'],
     ['What can I do here?', 'See the people in your department (or unit) and change which department each one sits in.'],
     ['Someone took over planning from the unit head. How do they edit everyone\'s activities?', 'Unit head, planning head or Group Strategy: press Give in the "Edits the whole unit\'s plan" column. They can then add and edit every activity, objective and key result in the unit, including ones the head entered, and record progress for everyone. Press again to remove it.'],
     ['Why can I not move someone?', 'You cannot move yourself, or people at your own level or above. Ask your unit head or Group Strategy.'],

@@ -8,31 +8,56 @@ import { Modal, Empty, Pill } from '../lib/ui';
 export const needsUpdate = (db: DB) => db.missing.includes('position_history');
 export const UpdateNote = () => <div className="banner warn">This needs the database update 063–066, which is not applied yet. It works as soon as it is.</div>;
 const nice = (e: any) => { if (e?.error) e.error.message = String(e.error.message).replace(/^.*Could not find the function.*$/, 'the database update is not applied yet'); return e; };
+const words = (c: ReturnType<typeof count>) => [c.people && (c.people === 1 ? '1 person' : `${c.people} people`), c.objs && `${c.objs} objective${c.objs === 1 ? '' : 's'}`, c.acts && `${c.acts} activit${c.acts === 1 ? 'y' : 'ies'}`, c.kids && `${c.kids} below it`].filter(Boolean).join(' · ') || 'empty';
 const TBL = ['org_units', 'positions', 'objectives', 'key_results', 'activity_plan_lines', 'position_history', 'position_claims'];
 
 function count(db: DB, id: string) { return { people: db.positions.filter(p => p.org_unit_id === id && p.holder_name).length, objs: db.objectives.filter(o => o.org_unit_id === id && o.status !== 'Archived').length, acts: db.activity_plan_lines.filter(a => a.org_unit_id === id).length, kids: db.org_units.filter(o => o.parent_id === id).length }; }
 
-export function Departments({ unit }: { unit: string }) {
-  const { db } = useData(); const save = useSave(); const [ed, setEd] = useState<Row | null>(null); const [mg, setMg] = useState<{ o: Row; del: boolean } | null>(null); const [to, setTo] = useState('');
+/** Add, rename or move a department. Group Strategy may write it directly, so this works before the database update too. */
+export const saveDept = (save: ReturnType<typeof useSave>, db: DB, admin: boolean, d: Row, ok: string) => save(async () => {
+  const nm = String(d.name).trim().replace(/\s+/g, ' ');
+  if (!needsUpdate(db)) return nice(await sb.rpc('save_department', { p_id: d.id || null, p_unit: d.unit_id || d.id, p_parent: d.parent_id || d.unit_id, p_name: nm, p_kind: d.kind }));
+  if (!admin) return { error: { message: 'the database update is not applied yet' } };
+  if (d.kind !== 'unit' && db.org_units.some(o => o.unit_id === d.unit_id && o.id !== d.id && o.id !== d.unit_id && o.active !== false && o.name.toLowerCase() === nm.toLowerCase())) return { error: { message: `there is already a "${nm}" in this unit` } };
+  const old = d.id ? byId(db.org_units, d.id) : null; const erp = old && old.name !== nm ? { erp_name: old.erp_name || old.name } : {};
+  if (d.kind === 'unit') return sb.from('org_units').update({ name: nm, ...erp }).eq('id', d.id);
+  const row = { name: nm, kind: d.kind, parent_id: d.parent_id || d.unit_id, ...erp };
+  return d.id ? sb.from('org_units').update(row).eq('id', d.id) : sb.from('org_units').insert({ ...row, unit_id: d.unit_id, active: true, pilot: false, sort: 99 });
+}, TBL, ok);
+
+const below = (db: DB, id: string): Set<string> => { const s = new Set([id]); let g = true; while (g) { g = false; db.org_units.forEach(o => { if (s.has(o.parent_id) && !s.has(o.id)) { s.add(o.id); g = true; } }); } return s; };
+const orgsOf = (db: DB, unit: string) => db.org_units.filter(o => o.unit_id === unit && o.id !== unit && o.active !== false).sort((a, b) => a.name.localeCompare(b.name));
+
+export function DeptModal({ ed, setEd, unit, admin }: { ed: Row; setEd: (r: Row | null) => void; unit: string; admin: boolean }) {
+  const { db } = useData(); const save = useSave(); if (!db) return null; const u = byId(db.org_units, unit)!; const isUnit = ed.kind === 'unit'; const no = ed.id ? below(db, ed.id) : new Set<string>();
+  return <Modal title={isUnit ? 'Rename the unit' : ed.id ? 'Rename or move' : 'New department or division'} onClose={() => setEd(null)}>
+    <label className="f">Name<input type="text" value={ed.name} maxLength={90} autoFocus onChange={e => setEd({ ...ed, name: e.target.value })} /></label>
+    {!isUnit && <div className="g2"><label className="f">Type<select value={ed.kind} onChange={e => setEd({ ...ed, kind: e.target.value })}><option value="department">Department</option><option value="division">Division (part of a department)</option></select></label>
+      <label className="f">Sits under<select value={ed.parent_id || unit} onChange={e => setEd({ ...ed, parent_id: e.target.value })}><option value={unit}>{u.name}</option>{orgsOf(db, unit).filter(o => !no.has(o.id)).map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label></div>}
+    <div className="row end"><button className="btn" onClick={() => setEd(null)}>Cancel</button><button className="btn pri" disabled={ed.name.trim().length < 2} onClick={async () => { if (await saveDept(save, db, admin, ed, ed.id ? 'Saved' : 'Added')) setEd(null); }}>Save</button></div></Modal>;
+}
+
+export function MergeModal({ mg, unit, onClose }: { mg: { o: Row; del: boolean }; unit: string; onClose: (done?: boolean) => void }) {
+  const { db } = useData(); const save = useSave(); const [to, setTo] = useState(''); if (!db) return null; const u = byId(db.org_units, unit)!; const no = below(db, mg.o.id);
+  const c = count(db, mg.o.id); const empty = !c.people && !c.objs && !c.acts && !c.kids; const vacant = db.positions_all.filter(p => p.org_unit_id === mg.o.id).length; const need = !mg.del || !empty || vacant > 0;
+  return <Modal title={`${mg.del ? 'Delete' : 'Merge'} ${mg.o.name}`} onClose={() => onClose()}>
+    <p>{need ? <>{mg.o.name} holds {words(c)}{vacant > c.people ? ` · ${vacant - c.people} vacant or earlier seats` : ''}. Everything moves to the department you choose, then {mg.o.name} is removed. No plan or result is lost.</> : <>{mg.o.name} is empty and can be deleted.</>}</p>
+    {need && <label className="f">Move everything to<select value={to} onChange={e => setTo(e.target.value)}><option value="">Choose…</option>{orgsOf(db, unit).filter(o => !no.has(o.id)).map(o => <option key={o.id} value={o.id}>{o.name}</option>)}<option value={unit}>{u.name} (directly under the unit)</option></select></label>}
+    <div className="row end"><button className="btn" onClick={() => onClose()}>Cancel</button><button className={'btn ' + (mg.del ? 'danger' : 'pri')} disabled={need && !to} onClick={async () => { if (await save(async () => nice(await sb.rpc('delete_department', { oid: mg.o.id, move_to: need ? to : null })), TBL, mg.del ? 'Removed' : 'Merged')) onClose(true); }}>{mg.del ? 'Delete' : 'Merge'}</button></div></Modal>;
+}
+
+/** The same structure as a plain list. */
+export function Departments({ unit, admin }: { unit: string; admin: boolean }) {
+  const { db } = useData(); const [ed, setEd] = useState<Row | null>(null); const [mg, setMg] = useState<{ o: Row; del: boolean } | null>(null);
   if (!db) return null; const u = byId(db.org_units, unit); if (!u) return null; const off = needsUpdate(db);
   const rows: { o: Row; d: number }[] = []; const walk = (id: string, d: number) => db.org_units.filter(o => o.parent_id === id && o.kind !== 'unit').sort((a, b) => a.name.localeCompare(b.name)).forEach(o => { rows.push({ o, d }); walk(o.id, d + 1); }); walk(unit, 0);
-  const all = rows.map(r => r.o); const words = (c: ReturnType<typeof count>) => [c.people && (c.people === 1 ? '1 person' : `${c.people} people`), c.objs && `${c.objs} objective${c.objs === 1 ? '' : 's'}`, c.acts && `${c.acts} activit${c.acts === 1 ? 'y' : 'ies'}`, c.kids && `${c.kids} below it`].filter(Boolean).join(' · ') || 'empty';
-  const below = (id: string): Set<string> => { const s = new Set([id]); let g = true; while (g) { g = false; all.forEach(o => { if (s.has(o.parent_id) && !s.has(o.id)) { s.add(o.id); g = true; } }); } return s; };
-  return <div>{off && <UpdateNote />}
-    <div className="row" style={{ margin: '10px 0' }}><span className="note" style={{ flex: 1 }}>These are the departments people choose from when they join. Renaming keeps all people, plans and results.</span><button className="btn pri" disabled={off} onClick={() => setEd({ kind: 'department', parent_id: unit, unit_id: unit, name: '' })}>+ Department</button></div>
+  return <div>{off && !admin && <UpdateNote />}
+    <div className="row" style={{ margin: '10px 0' }}><span className="note" style={{ flex: 1 }}>These are the departments people choose from when they join. Renaming keeps all people, plans and results.</span><button className="btn pri" disabled={off && !admin} onClick={() => setEd({ kind: 'department', parent_id: unit, unit_id: unit, name: '' })}>+ Department</button></div>
     {!rows.length ? <Empty>{u.name} has no departments yet.</Empty> : <div className="tw"><table className="t"><thead><tr><th>Department</th><th>Type</th><th>Head</th><th>Holds</th><th /></tr></thead><tbody>
       {rows.map(({ o, d }) => { const c = count(db, o.id); const h = db.positions.find(p => p.org_unit_id === o.id && ['dept_head', 'div_head', 'planning_head', 'finance'].includes(p.role)); return <tr key={o.id} style={o.active === false ? { opacity: .55 } : undefined}><td style={{ paddingLeft: 12 + d * 22 }}><b>{o.name}</b>{o.active === false && <> <Pill>hidden</Pill></>}</td><td>{o.kind === 'division' ? 'Division' : 'Department'}</td><td>{h ? h.holder_name || <span className="note">Vacant</span> : <span className="note">—</span>}</td><td className="mini">{words(c)}</td>
-        <td><div className="row" style={{ justifyContent: 'flex-end', gap: 4 }}><button className="btn sm" disabled={off} onClick={() => setEd({ ...o })}>Rename or move</button><button className="btn sm" disabled={off} onClick={() => { setMg({ o, del: false }); setTo(''); }}>Merge into…</button><button className="btn sm" disabled={off} style={{ color: 'var(--bad)' }} onClick={() => { setMg({ o, del: true }); setTo(''); }}>Delete</button></div></td></tr>; })}</tbody></table></div>}
-    {ed && <Modal title={ed.id ? 'Rename or move' : 'New department'} onClose={() => setEd(null)}>
-      <label className="f">Name<input type="text" value={ed.name} maxLength={90} autoFocus onChange={e => setEd({ ...ed, name: e.target.value })} /></label>
-      <div className="g2"><label className="f">Type<select value={ed.kind} onChange={e => setEd({ ...ed, kind: e.target.value })}><option value="department">Department</option><option value="division">Division (part of a department)</option></select></label>
-        <label className="f">Sits under<select value={ed.parent_id || unit} onChange={e => setEd({ ...ed, parent_id: e.target.value })}><option value={unit}>{u.name}</option>{all.filter(o => !ed.id || !below(ed.id).has(o.id)).map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label></div>
-      <div className="row end"><button className="btn" onClick={() => setEd(null)}>Cancel</button><button className="btn pri" disabled={ed.name.trim().length < 2} onClick={async () => { if (await save(async () => nice(await sb.rpc('save_department', { p_id: ed.id || null, p_unit: unit, p_parent: ed.parent_id || unit, p_name: ed.name, p_kind: ed.kind })), TBL, ed.id ? 'Saved' : 'Department added')) setEd(null); }}>Save</button></div></Modal>}
-    {mg && (() => { const c = count(db, mg.o.id); const empty = !c.people && !c.objs && !c.acts && !c.kids; const vacant = db.positions_all.filter(p => p.org_unit_id === mg.o.id).length; const need = !mg.del || !empty || vacant > 0;
-      return <Modal title={`${mg.del ? 'Delete' : 'Merge'} ${mg.o.name}`} onClose={() => setMg(null)}>
-        <p>{need ? <>{mg.o.name} holds {words(c)}{vacant > c.people ? ` · ${vacant - c.people} vacant or earlier seats` : ''}. Everything moves to the department you choose, then {mg.o.name} is removed. No plan or result is lost.</> : <>{mg.o.name} is empty and can be deleted.</>}</p>
-        {need && <label className="f">Move everything to<select value={to} onChange={e => setTo(e.target.value)}><option value="">Choose…</option>{all.filter(o => !below(mg.o.id).has(o.id)).map(o => <option key={o.id} value={o.id}>{o.name}</option>)}<option value={unit}>{u.name} (directly under the unit)</option></select></label>}
-        <div className="row end"><button className="btn" onClick={() => setMg(null)}>Cancel</button><button className={'btn ' + (mg.del ? 'danger' : 'pri')} disabled={need && !to} onClick={async () => { if (await save(async () => nice(await sb.rpc('delete_department', { oid: mg.o.id, move_to: need ? to : null })), TBL, mg.del ? 'Removed' : 'Merged')) setMg(null); }}>{mg.del ? 'Delete' : 'Merge'}</button></div></Modal>; })()}
+        <td><div className="row" style={{ justifyContent: 'flex-end', gap: 4 }}><button className="btn sm" disabled={off && !admin} onClick={() => setEd({ ...o })}>Rename or move</button><button className="btn sm" disabled={off} onClick={() => { setMg({ o, del: false }); }}>Merge into…</button><button className="btn sm" disabled={off} style={{ color: 'var(--bad)' }} onClick={() => { setMg({ o, del: true }); }}>Delete</button></div></td></tr>; })}</tbody></table></div>}
+    {ed && <DeptModal ed={ed} setEd={setEd} unit={unit} admin={admin} />}
+    {mg && <MergeModal mg={mg} unit={unit} onClose={() => setMg(null)} />}
   </div>;
 }
 
