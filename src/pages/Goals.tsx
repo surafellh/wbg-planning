@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import { Targets } from './work/Plan';
 import { useData, useSave, byId, posName, managerOf, isVacant, visiblePositionIds, type DB, type Row } from '../lib/data';
 import { sb } from '../lib/supabase';
-import { objUnplanned, personOkrs, ontimeCount, krActivities, activityIn, krSources, krState, objScore, objState, krsOf, childObjectives, fmt, pct, MONTHS, periodLabel, periodMonths, krTarget, krActual, monthlyValues, curMonth, qOfMonth, AGG_NAME, DIR_NAME, currentPeriod, orgScore, avg, weighted, dueWeighted, subtreeIds, unitOfObjective, krDrivers, ownShare, liveObj, type Period } from '../lib/calc';
+import { objUnplanned, personOkrs, ontimeCount, krActivities, activityDue, plannedIn, krSources, krState, objScore, objState, krsOf, childObjectives, fmt, pct, MONTHS, periodLabel, periodMonths, krTarget, krActual, monthlyValues, curMonth, qOfMonth, AGG_NAME, DIR_NAME, currentPeriod, orgScore, avg, weighted, dueWeighted, subtreeIds, unitOfObjective, krDrivers, ownShare, liveObj, type Period } from '../lib/calc';
 import { Page, Cmd, Ring, Bar, Pill, Drawer, Empty, Seg, PeriodPicker, usePeriod, StatusStack, Modal, StatePill, OrgFilter, NumIn, ViewTabs, WeightSplit, splitColor, MoreMenu } from '../lib/ui';
 
 export const MEASURE: Record<string, [string, string]> = { plan: ['₿', 'From the annual plan'], deliverables: ['✓', 'From deliverables'], children: ['↳', 'From the objectives below'], activities: ['▦', 'From the operating-plan activities'], rollup: ['Σ', "Combined from the team's key results"], manual: ['✎', 'Checked in with evidence'] };
@@ -187,8 +187,8 @@ export function KrDrawer({ id, onClose, p: p0 }: { id: string; onClose: () => vo
       {ts.map(t => { const c = ontimeCount(db, [t], p); return <tr key={t.id}><td>{t.title}</td><td>{byId(db.positions, t.owner_position_id)?.holder_name || '—'}</td><td className="n">{c.ontime}</td><td className="n">{c.late}</td><td className="n">{c.missing}</td><td className="n"><b>{c.pct == null ? '—' : Math.round(c.pct * 100) + '%'}</b></td></tr>; })}
     </tbody></table></div> : <p className="note">No on-time task is linked yet — add one in Work → On-time tasks.</p>; })()}</div>}
     {k.measure === 'activities' && <div><h4>Activities that measure it</h4><div className="tw"><table className="t"><thead><tr><th>Activity</th><th>Owner</th><th>Method</th><th className="n">Planned</th><th className="n">Achieved</th><th>Achievement</th></tr></thead><tbody>
-      {krActivities(db, k).map(a => { const r = activityIn(a, periodMonths(p).filter(x => x <= curMonth())); return <tr key={a.id}><td>{a.name}<div className="mini">{a.uom || ''}</div></td><td>{posName(db, a.owner_position_id)}</td><td>{a.target_logic}</td><td className="n">{fmt(r.plan, 2)}</td><td className="n">{fmt(r.actual, 2)}</td><td>{r.pct == null ? <span className="mini">Not due</span> : <><Bar p={Math.min(r.pct, 1)} /> {pct(r.pct)}</>}</td></tr>; })}
-    </tbody></table></div><div className="mini">The key result's progress is the average achievement of these activities ({periodLabel(p)}, months passed so far), each capped at 100%.</div></div>}
+      {krActivities(db, k).map(a => { const r = activityDue(a, p); return <tr key={a.id}><td>{a.name}<div className="mini">{a.uom || ''}</div></td><td>{posName(db, a.owner_position_id)}</td><td>{a.target_logic}</td><td className="n">{fmt(r.plan, 2)}</td><td className="n">{fmt(r.actual, 2)}</td><td>{r.pct == null ? <span className="mini">{plannedIn(a, p) ? 'Not due yet' : 'Nothing planned'}</span> : <><Bar p={Math.min(r.pct, 1)} /> {pct(r.pct)}</>}</td></tr>; })}
+    </tbody></table></div><div className="mini">The key result's progress is the average achievement of these activities ({periodLabel(p)}, the months that count so far), each capped at 100%.</div></div>}
     <KrDriversBlock k={k} />
     {k.erp_kr_text && <div className="note">From the ERP: {k.erp_kr_text}</div>}
     {mayCheck && <div className="card stack"><h3>Check in</h3>
@@ -248,7 +248,7 @@ export function StrategyOverview() {
       <div className="tile"><div className="row"><Ring p={orgScore(db, unit, p)} size={46} /><div className="tl">{periodLabel(p)} score</div></div></div>
       <div className="tile" style={{ gridColumn: 'span 2' }}><div className="tl" style={{ marginBottom: 6 }}>Key results — {periodLabel(p)}</div><StatusStack counts={statusCounts(db, krs, p)} /></div>
     </div>
-    <div className="sec-h"><h2>Pillars and goals</h2><Link to="/insights/map">Open the strategy map →</Link></div>
+    <div className="sec-h"><h2>Pillars and goals</h2><Link to="/strategy">See the cascade →</Link></div>
     <div className="pilgrid">{tree.map(({ p: pil, goals }) => <div key={pil.id} className="pilcard">
       <div className="ph"><Ring p={pillarScore(db, pil.id, p)} size={42} /><b>{pil.code} · {pil.name}</b></div>
       {pil.description && <div className="note">{pil.description}</div>}
@@ -387,7 +387,7 @@ export function GroupView() {
             <span style={{ width: 90 }}><Bar p={gScore(g)} /></span></div>
           {isOpen && <div className="gvbody">{us.length > 1 && <WeightSplit label="Units serving it" parts={us.map(([uid, v]) => ({ name: uname(uid), w: v }))} />}
             {us.map(([uid, v]) => { const mine = db.unit_goals.filter(u => u.group_goal_id === g.id && u.unit_id === uid); const val = mine.every(u => u.contribution != null) ? mine.reduce((a, u) => a + Number(u.contribution), 0) : null; const sgu = sg?.find(x => x.uid === uid);
-              return <div key={uid} className="gvunit"><span style={{ width: 210 }}><Link to="/insights/map" onClick={() => setUnit(uid)}><b>{uname(uid)}</b></Link><div className="mini">{byId(db.org_units, uid)?.unit_type === 'business' ? 'Business unit' : 'Corporate function'}</div></span>
+              return <div key={uid} className="gvunit"><span style={{ width: 210 }}><Link to="/strategy" onClick={() => setUnit(uid)}><b>{uname(uid)}</b></Link><div className="mini">{byId(db.org_units, uid)?.unit_type === 'business' ? 'Business unit' : 'Corporate function'}</div></span>
                 <span style={{ flex: 1 }}>{mine.map(u => <div key={u.id} className="mini">{u.name}{!u.link_confirmed && <> <Pill tone="warn">to confirm</Pill></>} · score {pct(goalScore(db, u.id, p))}</div>)}</span>
                 {edit && <NumIn w={60} value={val == null ? null : Math.round(val * 100) / 100} onChange={x => setUnitShare(g, uid, x)} />}<b style={{ width: 52, textAlign: 'right' }}>{Math.round(v)}%</b>
                 {sgu && <span className="sugg" data-tip={sgu.why}>suggested {sgu.share}%</span>}</div>; })}
@@ -400,7 +400,7 @@ export function GroupView() {
         {['Business units', 'Corporate functions'].map(c => { const rows = units.filter(u => (u.unit_type === 'business' ? 'Business units' : 'Corporate functions') === c).map(u => ({ u, v: served ? (byUnit.get(u.id) || 0) * 100 / served : 0, n: new Set(db.unit_goals.filter(g => g.unit_id === u.id && g.group_goal_id).map(g => g.group_goal_id)).size })).sort((a, b) => b.v - a.v);
           const tot = rows.reduce((a, r) => a + r.v, 0);
           return [<tr key={c} className="g"><td colSpan={3}><b>{c}</b></td><td className="n"><b>{fmt(tot, 1)}%</b></td><td /></tr>,
-            ...rows.map(({ u, v, n }) => <tr key={u.id}><td className="ind"><Link to="/insights/map" onClick={() => setUnit(u.id)}>{u.name}</Link></td>
+            ...rows.map(({ u, v, n }) => <tr key={u.id}><td className="ind"><Link to="/strategy" onClick={() => setUnit(u.id)}>{u.name}</Link></td>
               <td>{edit ? <select value={u.unit_type || 'function'} onChange={e => save(() => sb.from('org_units').update({ unit_type: e.target.value }).eq('id', u.id), ['org_units'], 'Category saved')}><option value="business">Business unit</option><option value="function">Corporate function</option></select> : u.unit_type === 'business' ? 'Business unit' : 'Corporate function'}</td>
               <td className="n">{n || '—'}</td><td className="n">{v ? fmt(v, 1) + '%' : '—'}</td><td><span className="cbar"><i style={{ width: v + '%' }} /></span></td></tr>)]; })}
         <tr className="g"><td colSpan={3}><b>Total</b></td><td className="n"><b>{served ? '100%' : '—'}</b></td><td /></tr>

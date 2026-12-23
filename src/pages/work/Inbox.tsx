@@ -2,9 +2,9 @@
 import { HappyCard, LessonCard, SportCard } from '../../lib/sport';
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useData, useSave, useTerms, byId, posName, notifyPositions, managerOf, canEnterActuals, moduleOn, type DB, type Row } from '../../lib/data';
+import { useData, useSave, useTerms, byId, posName, notifyPositions, managerOf, canEnterActuals, moduleOn, useWindows, type DB, type Row } from '../../lib/data';
 import { sb, SPACE } from '../../lib/supabase';
-import { krsOf, krState, currentPeriod, periodLabel, pct, fmt, qMonths, qOfMonth, curMonth, MONTHS, personResult, bandOf, weekStart, ymd, weekLabel, workStats, cutoffOf, cutoffLabel } from '../../lib/calc';
+import { isPlanActivity, ownersOf, ownerAt, monthState, krsOf, krState, currentPeriod, periodLabel, pct, fmt, qMonths, qOfMonth, curMonth, MONTHS, personResult, bandOf, weekStart, ymd, weekLabel, workStats, cutoffOf, cutoffLabel } from '../../lib/calc';
 import { HowItWorks, Pill, Modal, Empty, Ring, Bar, NumIn, StatePill } from '../../lib/ui';
 import { AcceptForm, teamOf, WeekReview, MyWeekCompact } from '../Work';
 import { PersonDrawer } from '../Performance';
@@ -77,7 +77,7 @@ export function Inbox({ embedded }: { embedded?: boolean }) {
   const noCard = !moduleOn(db, 'scorecards') ? [] : team.filter(p => p.level === 'employee' && !db.scorecards.some(s => s.position_id === p.id && s.quarter === q));
   const stuck = db.activities.filter(a => a.status === 'Stuck' && ids.has(a.owner_position_id));
   const proposed = db.deliverables.filter(d => d.source === 'proposed' && d.status !== 'removed' && ids.has(d.owner_position_id));
-  const erp = db.deliverables.filter(d => d.source === 'erp' && d.status !== 'removed' && (ids.has(d.owner_position_id) || d.owner_position_id === me.id));
+  const erp = db.settings.result_rules?.personal_source !== 'deliverables' ? [] : db.deliverables.filter(d => d.source === 'erp' && d.status !== 'removed' && (ids.has(d.owner_position_id) || d.owner_position_id === me.id));
   const rescopes = can('approve') ? db.rescopes.filter(r => r.status === 'Submitted') : [];
   const fwReq = can('finalApprove') && db.settings.framework_request?.status === 'Pending' ? 1 : 0;
   const claims = can('settings') ? db.position_claims.filter(c => c.status === 'Pending') : [];
@@ -114,14 +114,11 @@ export function Inbox({ embedded }: { embedded?: boolean }) {
   </div>;
 }
 
-export function Me() {
-  const { db, me } = useData(); const save = useSave(); const [why, setWhy] = useState(''); const [det, setDet] = useState(false); if (!db || !me) return null;
-  const p = currentPeriod('Q'); const r = personResult(db, me, p); const sc = db.scorecards.find(s => s.position_id === me.id && s.quarter === p.n); const items = sc ? db.scorecard_items.filter(i => i.scorecard_id === sc.id) : [];
-  const months = Array.from({ length: curMonth() }, (_, i) => personResult(db, me, { t: 'M', n: i + 1 }).R);
-  return <div className="light narrow">
-    <div className="lhead"><div><h1>My performance</h1><p>{periodLabel(p)} · measured against this quarter's targets<HowItWorks><h3>What this page is for</h3><p>Your result for the period you choose. <b>Result = organisation part × its weight + your personal part × the rest.</b> Leaders carry the score of the organisation they lead (unit, department or division); team members are measured on their own work only. The personal part comes from your agreed scorecard, otherwise from accepted deliverables, otherwise from the key results you own. Weights are set in Studio → Configuration → Scoring.</p></HowItWorks></p></div></div>
-    <div className="lcard row" style={{ gap: 20 }}><Ring p={r.R} size={92} /><div className="stack" style={{ gap: 4 }}><b style={{ fontSize: 20 }}>{pct(r.R)} · {bandOf(r.R, db)}</b>
-      <div className="note">{r.s ? <>{Math.round(r.s * 100)}% from {r.orgLabel} ({pct(r.org)}) + {Math.round((1 - r.s) * 100)}% from my own work ({pct(r.personal)})</> : <>From my own work ({pct(r.personal)})</>}</div><div className="mini">{r.basis}</div><button className="linkbtn" onClick={() => setDet(true)}>See the details</button></div></div>
+/** The quarter scorecard to agree (only when the Quarter scorecards module is on). */
+export function MyScorecard() {
+  const { db, me } = useData(); const save = useSave(); const [why, setWhy] = useState(''); if (!db || !me || !moduleOn(db, 'scorecards')) return null;
+  const p = currentPeriod('Q'); const sc = db.scorecards.find(s => s.position_id === me.id && s.quarter === p.n); const items = sc ? db.scorecard_items.filter(i => i.scorecard_id === sc.id) : [];
+  return <>
     <section className="lsec"><h3>My Q{p.n} scorecard</h3>
       {!sc ? <div className="lcard"><p className="note">Your manager hasn't prepared this quarter's scorecard yet. Until then your result uses your deliverables and the results you own.</p></div> :
         <div className="lcard stack"><div className="row"><span style={{ flex: 1 }}>{items.length} items</span><Pill tone={sc.status === 'Agreed' ? 'good' : sc.status === 'Discuss' ? 'warn' : 'info'}>{sc.status === 'Proposed' ? 'Waiting for you' : sc.status}</Pill></div>
@@ -130,51 +127,38 @@ export function Me() {
           {sc.status === 'Proposed' && <><input type="text" placeholder="If something should change, say what (for Discuss)" value={why} onChange={e => setWhy(e.target.value)} />
             <div className="row end"><button className="btn" disabled={!why.trim()} onClick={async () => { if (await save(() => sb.from('scorecards').update({ status: 'Discuss', person_note: why.trim() }).eq('id', sc.id), ['scorecards'], 'Sent back to discuss')) await notifyPositions(db, [managerOf(db, me)?.id], 'scorecard', `${me.holder_name} wants to discuss the Q${p.n} scorecard`, '/inbox', why.trim()); }}>Discuss</button>
               <button className="btn pri big" onClick={async () => { if (await save(() => sb.from('scorecards').update({ status: 'Agreed', agreed_at: new Date().toISOString() }).eq('id', sc.id), ['scorecards'], 'Agreed')) await notifyPositions(db, [managerOf(db, me)?.id], 'scorecard', `${me.holder_name} agreed the Q${p.n} scorecard`, '/inbox'); }}>I agree</button></div></>}</div>}</section>
-    <section className="lsec"><h3>By month</h3><div className="lcard row" style={{ alignItems: 'flex-end', gap: 14 }}>{months.map((v, i) => <div key={i} style={{ textAlign: 'center', flex: 1 }}><div style={{ height: 80, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}><div style={{ width: 22, height: Math.max(2, (v || 0) * 80), background: 'var(--accent)', borderRadius: 4 }} title={pct(v)} /></div><small>{MONTHS[i]}</small><div className="mini">{pct(v)}</div></div>)}</div></section>
-    {det && <PersonDrawer pos={me} p={p} onClose={() => setDet(false)} />}
-  </div>;
+  </>;
 }
 
 type Step = { label: string; done: boolean | null; detail: string; to: string; who?: string };
-/** The cycle checklist for a person: what their role has to do this month/week, what is done, and a link to do it. */
-function cycleSteps(db: DB, me: Row, role: string, t: (k: string, pl?: boolean) => string): Step[] {
-  const cm = curMonth(); const q = qOfMonth(cm); const wk = ymd(weekStart(new Date())); const cut = cutoffOf(weekStart(new Date())).toISOString();
-  const head = role !== 'employee'; const out: Step[] = [];
+/** What this person has to do now, from their activity plan: what is done, what is not, and a link to the place to do it. */
+function cycleSteps(db: DB, me: Row, role: string, t: (k: string, pl?: boolean) => string, W: ReturnType<typeof useWindows>): Step[] {
+  const cm = curMonth(); const q = qOfMonth(cm); const out: Step[] = [];
   if (role === 'executive') {
-    // top management does not plan deliverables or weeks here: it reviews the Group and gives final approval
     const end = db.plan_status.filter(s => s.status === 'Endorsed').length; const rs = db.rescopes.filter(r => r.status === 'Submitted').length;
-    out.push({ label: 'Give final approval to endorsed plans', done: end === 0, detail: end ? `${end} waiting — listed below` : 'Nothing waiting', to: '/today' });
+    out.push({ label: 'Give final approval to endorsed plans', done: end === 0, detail: end ? `${end} waiting, listed below` : 'Nothing waiting', to: '/today' });
     out.push({ label: `Review Group performance for Q${q}`, done: null, detail: 'Every unit, its objectives, financials and people', to: '/insights/group' });
-    if (rs) out.push({ label: 'Rescopes under review', done: null, detail: `${rs} submitted — Group Strategy decides`, to: '/insights/reports' });
+    if (rs) out.push({ label: 'Rescopes under review', done: null, detail: `${rs} submitted, Group Strategy decides`, to: '/insights/reports' });
     return out;
   }
-  const myDel = db.deliverables.filter(d => d.owner_position_id === me.id && d.month === cm && d.status !== 'removed');
-  const acts = db.activities.filter(a => a.owner_position_id === me.id && a.week_start === wk);
-  const mk = weeksOfMonth(cm).map(w => ymd(w)); const monthLocked = db.activities.some(a => a.owner_position_id === me.id && a.locked && mk.includes(a.week_start));
-  const wr = db.week_reviews.find(r => r.position_id === me.id && r.week_start === wk);
-  const sc = db.scorecards.find(s => s.position_id === me.id && s.quarter === q);
-  if (head) {
-    const led = headedOrgsT(db, me, role);
-    const krs = db.key_results.filter(k => (k.state || 'active') === 'active' && db.objectives.some(o => o.id === k.objective_id && led.has(o.org_unit_id) && o.status !== 'Archived' && o.level !== 'individual'));
-    const manual = krs.filter(k => k.measure === 'manual' || k.measure === 'deliverables');
-    const withT = manual.filter(k => db.kr_targets.some(x => x.kr_id === k.id && x.quarter === q) || db.kr_month_targets.some(x => x.kr_id === k.id && qOfMonth(x.month) === q) || k.year_target != null);
-    out.push({ label: `Set Q${q} targets for your ${t('key_result', true).toLowerCase()}`, done: manual.length ? withT.length === manual.length : null, detail: manual.length ? `${withT.length} of ${manual.length} have targets` : `No ${t('key_result', true).toLowerCase()} yet — add them in the objective planner`, to: manual.length ? '/plan?tab=targets' : '/studio/okr', who: 'Head' });
-    const team = teamOf(db, me, ['unit_head', 'planning_head', 'super_admin', 'group_strategy', 'executive'].includes(role)).filter(x => x.id !== me.id && x.holder_name);
-    const planned = team.filter(p => db.deliverables.some(d => d.owner_position_id === p.id && d.month === cm && d.status !== 'removed'));
-    out.push({ label: `Plan ${MONTHS[cm - 1]} ${t('deliverable', true).toLowerCase()} with your team`, done: team.length ? planned.length === team.length : null, detail: `${planned.length} of ${team.length} people have ${t('deliverable', true).toLowerCase()} this month`, to: '/plan?tab=deliverables', who: 'Head' });
-    const erp = db.deliverables.filter(d => d.source === 'erp' && d.status !== 'removed' && (team.some(p => p.id === d.owner_position_id) || d.owner_position_id === me.id)).length;
-    if (erp) out.push({ label: 'Replan the deliverables brought over from personal ERP OKRs', done: false, detail: `${erp} still to replan`, to: '/plan?tab=deliverables', who: 'Head' });
-    const man = krs.filter(k => k.measure === 'manual'); const fresh = man.filter(k => db.check_ins.some(c => c.kr_id === k.id && c.created_at > new Date(Date.now() - 30 * 864e5).toISOString()));
-    if (man.length) out.push({ label: `Record progress on your ${t('key_result', true).toLowerCase()}`, done: fresh.length === man.length, detail: `${fresh.length} of ${man.length} updated in the last 30 days`, to: '/record?tab=krs', who: 'Head' });
-    const waiting = db.deliverables.filter(d => d.status === 'done' && team.some(p => p.id === d.owner_position_id)).length;
-    out.push({ label: `Accept or return submitted ${t('deliverable', true).toLowerCase()}`, done: waiting === 0, detail: waiting ? `${waiting} waiting for you` : 'Nothing waiting', to: '/record?tab=deliverables', who: 'Head' });
-    const emp = team.filter(p => p.level === 'employee'); const cards = emp.filter(p => db.scorecards.some(s => s.position_id === p.id && s.quarter === q));
-    if (emp.length) out.push({ label: `Prepare Q${q} scorecards`, done: cards.length === emp.length, detail: `${cards.length} of ${emp.length} prepared`, to: '/inbox', who: 'Head' });
+  const acts = db.activity_plan_lines.filter(isPlanActivity); const planned = (a: Row, m: number) => Number((a.monthly || [])[m - 1]) > 0; const rec = (a: Row, m: number) => { const v = (a.actual_monthly || [])[m - 1]; return v != null && Number(v) !== 0; };
+  const mine = acts.filter(a => ownersOf(a).includes(me.id)); const thisQ = mine.filter(a => a.owner_position_id === me.id && qMonths(q).some(m => planned(a, m)));
+  if (W.work('activities')) {
+    out.push({ label: `Have an activity plan for Q${q}`, done: thisQ.length > 0, detail: thisQ.length ? `${thisQ.length} activities planned` : 'Add what you will do and how much each month: this is what you are measured on', to: thisQ.length ? '/activities' : '/activities?add=1' });
+    for (let m = Math.max(1, cm - 2); m < cm; m++) { const due = mine.filter(a => planned(a, m) && ownerAt(a, m) === me.id); if (!due.length) continue; const n = due.filter(a => rec(a, m)).length; const st = monthState(m);
+      if (n === due.length && m < cm - 1) continue;
+      out.push({ label: `Record your ${MONTHS[m - 1]} results`, done: n === due.length, detail: n === due.length ? 'All recorded' : `${due.length - n} of ${due.length} still empty${st === 'closed' ? ', counted as zero until recorded' : ''}`, to: `/activities?m=${m}` }); }
+    const loose = mine.filter(a => a.owner_position_id === me.id && !a.key_result_id).length; if (loose) out.push({ label: `Link your activities to a ${t('key_result').toLowerCase()}`, done: false, detail: `${loose} not linked: they count for you but not for your department`, to: '/activities' });
   }
-  out.push({ label: `Your ${MONTHS[cm - 1]} ${t('deliverable', true).toLowerCase()}`, done: myDel.length > 0, detail: myDel.length ? `${myDel.length} planned · ${myDel.filter(d => d.status === 'accepted').length} accepted` : head ? 'None for you this month' : 'None yet — propose them or ask your manager', to: '/plan?tab=deliverables' });
-  const due = myDel.filter(d => d.status === 'planned' || d.status === 'returned');
-  if (myDel.length) out.push({ label: `Submit your ${t('deliverable', true).toLowerCase()} with evidence`, done: due.length === 0, detail: due.length ? `${due.length} to submit — Record → Deliverables → Submit` : 'All delivered', to: '/record?tab=deliverables' });
-  out.push({ label: `Agree your Q${q} scorecard`, done: sc ? sc.status === 'Agreed' : null, detail: !sc ? 'Not prepared yet by your manager' : sc.status === 'Agreed' ? 'Agreed' : sc.status === 'Proposed' ? 'Waiting for you' : 'Under discussion', to: '/me' });
+  if (role !== 'employee') {
+    const team = teamOf(db, me, ['unit_head', 'planning_head', 'super_admin', 'group_strategy', 'executive'].includes(role)).filter(x => x.id !== me.id && x.holder_name); const lm = Math.max(1, cm - 1);
+    const has = team.filter(x => acts.some(a => a.owner_position_id === x.id && planned(a, lm))); const ok = has.filter(x => acts.filter(a => a.owner_position_id === x.id && planned(a, lm)).every(a => rec(a, lm)));
+    if (has.length && W.work('activities')) out.push({ label: `Your team's ${MONTHS[lm - 1]} results`, done: ok.length === has.length, detail: `${ok.length} of ${has.length} people have recorded everything`, to: `/activities?scope=team&m=${lm}`, who: 'Head' });
+    const noPlan = team.filter(x => !acts.some(a => a.owner_position_id === x.id)); if (noPlan.length && W.work('activities')) out.push({ label: 'People without an activity plan', done: false, detail: `${noPlan.length} of ${team.length} people cannot be measured yet`, to: '/activities?scope=team', who: 'Head' });
+    const sub = db.objectives.filter(o => o.status === 'Submitted' && team.some(x => x.id === o.owner_position_id)).length; if (sub) out.push({ label: `Approve submitted ${t('objective', true).toLowerCase()}`, done: false, detail: `${sub} waiting for you`, to: '/inbox', who: 'Head' });
+    const cl = db.position_claims.filter(c => c.status === 'Pending' && c.user_id !== me.user_id).length; if (cl) out.push({ label: 'Confirm people who joined', done: false, detail: `${cl} waiting`, to: W.studioAdmin ? '/studio/people' : '/studio/team?tab=joining', who: 'Head' });
+  }
+  if (moduleOn(db, 'scorecards')) { const sc = db.scorecards.find(s => s.position_id === me.id && s.quarter === q); if (sc) out.push({ label: `Agree your Q${q} scorecard`, done: sc.status === 'Agreed', detail: sc.status, to: '/inbox' }); }
   if (canEnterActuals(db, me, role) && db.plan_lines.some(l => l.unit_id === me.unit_id)) { const u = me.unit_id; const lm = Math.max(1, cm - 1); const has = db.actuals.some(a => a.unit_id === u && a.month === lm);
     out.push({ label: `Enter ${MONTHS[lm - 1]} financial actuals`, done: has, detail: has ? 'Entered' : 'Revenue, cost of sales and budget lines', to: '/record?tab=finance', who: 'Finance' }); }
   return out;
@@ -182,21 +166,18 @@ function cycleSteps(db: DB, me: Row, role: string, t: (k: string, pl?: boolean) 
 const headedOrgsT = (db: DB, me: Row, role: string) => { const ids = new Set<string>(); const root = me.level === 'unit' || ['unit_head', 'planning_head', 'super_admin', 'group_strategy', 'executive'].includes(role) ? me.unit_id : me.org_unit_id; ids.add(root); let grew = true; while (grew) { grew = false; db.org_units.forEach(u => { if (u.parent_id && ids.has(u.parent_id) && !ids.has(u.id)) { ids.add(u.id); grew = true; } }); } return ids; };
 
 export function Today() {
-  const ctx = useData(); const { db, me, role } = ctx; const { t } = useTerms(); if (!db || !me) return null;
+  const ctx = useData(); const { db, me, role } = ctx; const { t } = useTerms(); const W = useWindows(); if (!db || !me) return null;
   const ws = weekStart(new Date()); const wk = ymd(ws); const acts = db.activities.filter(a => a.owner_position_id === me.id && a.week_start === wk); const st = workStats(db, new Set([me.id]), wk);
   const p = currentPeriod('Q');
   const scopeOrgs = role !== 'employee' ? headedOrgsT(db, me, role) : new Set<string>([me.org_unit_id]);
   const deptKrs = db.key_results.filter(k => (k.state || 'active') === 'active' && db.objectives.some(o => o.id === k.objective_id && scopeOrgs.has(o.org_unit_id) && o.status !== 'Archived' && o.level !== 'individual'));
   const sts = deptKrs.map(k => krState(db, k, p)); const onT = sts.filter(s => s.tone === 'good').length, off = sts.filter(s => s.tone === 'bad').length;
   const dels = db.deliverables.filter(d => d.owner_position_id === me.id && d.month === curMonth() && d.status !== 'removed'); const r = personResult(db, me, p);
-  const sc = db.scorecards.find(s => s.position_id === me.id && s.quarter === p.n && s.status === 'Proposed');
-  const steps = cycleSteps(db, me, role, t); const open = steps.filter(s => s.done === false);
+  const steps = cycleSteps(db, me, role, t, W); const open = steps.filter(s => s.done === false);
   const h = new Date().getHours(); const hello = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
   return <div className="light wide">
-    <div className="lhead"><div><h1>{hello}{me.holder_name ? ', ' + me.holder_name.split(' ')[0] : ''}</h1><p>{weekLabel(ws)} · {me.title} · {byId(db.org_units, me.org_unit_id)?.name}<HowItWorks><h3>What this page is for</h3><p>Your starting point each day: this week's plan and its status, your organisation's key results, this month's deliverables, and a checklist of the planning steps due now (targets, deliverables, week plan, updates before the cut-off). Click any card to go to the page where you act on it.</p></HowItWorks></p></div></div>
-    <div className="todaygrid"><aside className="todayside"><LessonCard /></aside><div className="todaymain">
-    {(() => { const { can } = ctx; const waiting = db.plan_status.filter(s => (s.status === 'Endorsed' && can('finalApprove')) || (s.status === 'Submitted' && can('approve')));
-      return waiting.length > 0 && <section className="lsec"><h3>Plans waiting for your approval · {waiting.length}</h3>{waiting.map(s => <div key={s.unit_id + s.plan_kind + (s.period || '')}><div className="mini" style={{ margin: '6px 0 2px' }}>{byId(db.org_units, s.unit_id)?.name}</div><StatusBar unit={s.unit_id} kind={s.plan_kind} period={s.period || ''} label={s.plan_kind === 'okr' ? 'OKR plan 2026/27' : s.plan_kind === 'annual' ? 'Annual plan 2026/27' : s.plan_kind} /></div>)}</section>; })()}
+    <div className="lhead"><div><h1>{hello}{me.holder_name ? ', ' + me.holder_name.split(' ')[0] : ''}</h1><p>{weekLabel(ws)} · {me.title} · {byId(db.org_units, me.org_unit_id)?.name}<HowItWorks><h3>What this page is for</h3><p>Your starting point each day: your weekly work, your organisation's key results, your result, and a checklist of what is due now: your activity plan, last month's results and, for leaders, your team's. Click any card to go to the page where you act on it.</p></HowItWorks></p></div></div>
+    <div className="todaygrid">{W.on('today.learn') && <aside className="todayside"><LessonCard /></aside>}<div className="todaymain">
     {(() => { const { can } = ctx; const waiting = db.plan_status.filter(s => (s.status === 'Endorsed' && can('finalApprove')) || (s.status === 'Submitted' && can('approve')));
       return waiting.length > 0 && <section className="lsec"><h3>Plans waiting for your approval · {waiting.length}</h3>{waiting.map(s => <div key={s.unit_id + s.plan_kind + (s.period || '')}><div className="mini" style={{ margin: '6px 0 2px' }}>{byId(db.org_units, s.unit_id)?.name}</div><StatusBar unit={s.unit_id} kind={s.plan_kind} period={s.period || ''} label={s.plan_kind === 'okr' ? 'OKR plan 2026/27' : s.plan_kind === 'annual' ? 'Annual plan 2026/27' : s.plan_kind} /></div>)}</section>; })()}
     {SPACE === 'live' && ctx.can('editPlan') && ctx.unit && !db.objectives.some(o => o.unit_id === ctx.unit && o.status !== 'Archived') && <section className="lsec"><h3>Start here</h3><div className="lcard stack">
@@ -204,18 +185,16 @@ export function Today() {
       <ol style={{ margin: '0 0 0 18px' }}><li><Link to="/studio/load-unit"><b>Load my unit</b></Link> — one press copies your objectives, key results and activity plan.</li>
         <li><Link to="/studio/activities">Check your activity plan</Link> — owners and monthly numbers.</li>
         <li><Link to="/studio/tracker-links">Tracker links</Link> — confirm which weekly tasks deliver which activity.</li></ol></div></section>}
-    {sc && <Link to="/me" className="lbanner">Your Q{p.n} scorecard is ready — review and agree →</Link>}
     <div className="tiles3">
       <a href="/" className="ltile" style={{ textDecoration: 'none', color: 'inherit' }}><small>This week</small><b>Enter your week in the weekly tracker</b><span>Open the weekly tracker →</span></a>
       <Link to="/strategy" className="ltile"><small>{role !== 'employee' && scopeOrgs.size > 1 ? `${byId(db.org_units, me.org_unit_id)?.name} and below` : byId(db.org_units, me.org_unit_id)?.name} · {t('key_result', true).toLowerCase()}</small><b>{deptKrs.length ? (onT + off ? `${onT} on track · ${off} off track` : `${deptKrs.length} ${t('key_result', true).toLowerCase()} · no update yet`) : `No ${t('key_result', true).toLowerCase()} of its own`}</b><span>How we are doing →</span></Link>
-      <Link to="/plan?tab=deliverables" className="ltile"><small>{MONTHS[curMonth() - 1]} {t('deliverable', true).toLowerCase()}</small><b>{dels.length ? `${dels.filter(d => d.status === 'accepted').length} of ${dels.length} accepted` : 'None this month'}</b><span>Open →</span></Link>
+      <Link to="/me" className="ltile"><small>My result · {periodLabel(p)}</small><b>{r.R == null ? 'No result yet' : `${pct(r.R)} · ${bandOf(r.R, db)}`}</b><span>See how it is made →</span></Link>
     </div>
-    <HappyCard />
-    <SportCard />
+    {W.on('today.happy') && <HappyCard />}
+    {W.on('today.sport') && <SportCard />}
     <section className="lsec"><h3>My checklist · {open.length ? `${open.length} to do` : 'all done'}</h3><div className="lcard checklist">
       {steps.map((s, i) => <Link key={i} to={s.to} className={'todoitem' + (s.done ? ' ok' : s.done === false ? ' todo' : '')}><span className="tick">{s.done ? '✓' : s.done === false ? '○' : '–'}</span><span style={{ flex: 1 }}><b>{s.label}</b><div className="mini">{s.detail}</div></span>{s.who && <span className="mini">{s.who}</span>}<span className="mini">→</span></Link>)}</div></section>
     {acts.length > 0 && <section className="lsec"><h3>This week's priorities</h3><div className="lcard">{acts.filter(a => a.status !== 'Done').sort((a, b) => Number(b.top) - Number(a.top)).slice(0, 5).map(a => <div key={a.id} className="krline"><span style={{ flex: 1 }}>{a.top ? '★ ' : ''}{a.title}</span><Pill tone={a.status === 'Stuck' ? 'bad' : a.status === 'In progress' ? 'warn' : 'none'}>{a.status}</Pill><span className="mini">{a.pct}%</span></div>)}{acts.every(a => a.status === 'Done') && <p className="note">Everything done this week.</p>}</div></section>}
-    <section className="lsec"><h3>My result · {periodLabel(p)}</h3><Link to="/me" className="lcard row" style={{ textDecoration: 'none', color: 'inherit', gap: 16 }}><Ring p={r.R} size={56} /><span><b>{pct(r.R)} · {bandOf(r.R, db)}</b><div className="mini">{r.s ? `${Math.round(r.s * 100)}% ${r.orgLabel} + ${Math.round((1 - r.s) * 100)}% my work · ` : ''}{r.basis}</div></span></Link></section>
     </div></div>
   </div>;
 }

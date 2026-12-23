@@ -30,11 +30,11 @@ export const GENERAL_GUIDES: Guide[] = [
         <li><b>See what is waiting for me</b> (approvals, messages) — Work › <L to="/inbox">Inbox</L>.</li>
         <li><b>See my own score</b> — Work › <L to="/me">My performance</L>.</li>
         <li><b>See how my work connects to the strategy</b> — Work › <L to="/strategy">How we cascade</L>.</li>
-        <li><b>See planned vs achieved for the annual activities</b> — Work › <L to="/activities">Activity progress</L>.</li>
+        <li><b>See planned vs achieved for the annual activities</b> — Work › <L to="/activities">Activities</L>.</li>
         <li><b>See how my unit or department is doing</b> — Insights › <L to="/insights/overview">Overview</L> or Performance › <L to="/insights/performance">Organisation</L>.</li>
         <li><b>See how each person is doing</b> — Insights › Performance › <L to="/insights/people">People</L>.</li>
         <li><b>Get a report to print or send</b> — Insights › <L to="/insights/reports">Reports</L>, then Print / PDF at the top right.</li>
-        <li><b>See the vision, pillars and goals</b> — Insights › <L to="/insights/plan">Strategic plan</L> or <L to="/insights/map">Strategy map</L>.</li>
+        <li><b>See the vision, pillars and goals</b> — Work › <L to="/strategy?view=plan">Strategy & cascade</L>.</li>
         <li><b>Add or change an objective or key result</b> — Studio › Start here › <L to="/studio/okr">Objective planner</L>.</li>
         <li><b>Change a target</b> — Studio › More planning › <L to="/studio/targets">Targets &amp; progress</L>.</li>
         <li><b>Plan the monthly activities</b> — Studio › Start here › <L to="/studio/activities">Activity plan</L>.</li>
@@ -115,10 +115,10 @@ export const PAGE_QA: Record<string, { name: string; qa: QA }> = {
     ['Why does it say Demo?', 'You are in the practice copy. Press Go to Live in the yellow bar to see the real data.'],
     ['I see “Start here”. What do I do?', 'It means your unit is not loaded into Live yet. A unit head presses Studio › Load my unit once. Others wait for that.'],
   ] },
-  '/strategy': { name: 'How we cascade', qa: [
+  '/strategy': { name: 'Strategy & cascade', qa: [
     ['What am I looking at?', 'A chain from the big strategy down to your own work: pillar → goal → unit objective → department → division → you. Each level helps the one above.'],
     ['What do the rings and percentages mean?', 'How close that item is to its target for the period you picked (Month / Quarter / Half / Year). 100% is fully achieved.'],
-    ['How do I open details?', 'Click an objective. It opens its key results, and under each key result the deliverables and weekly work.'],
+    ['How do I open details?', 'Click an objective. It opens its key results, and click a key result to see the activities behind it.'],
     ['What is the difference between “My structure” and “Whole unit”?', 'My structure shows only the chain you belong to. Whole unit shows every department in your unit.'],
     ['Can I change anything here?', 'No, it is for reading. To change an objective go to Studio › Objective planner.'],
   ] },
@@ -129,7 +129,9 @@ export const PAGE_QA: Record<string, { name: string; qa: QA }> = {
     ['Is there a deadline?', 'Yes, weekly updates have a weekly cut-off. Update before it, so your work is counted for that week.'],
     ['Why do I not see financial actuals?', 'Only Finance and planners enter revenue, cost and cash. For everyone else those tabs are hidden.'],
   ] },
-  '/activities': { name: 'Activity progress', qa: [
+  '/activities': { name: 'Activities', qa: [
+    ['How do I add an activity?', 'Press + Activity. Write what you will do, how much each month, and pick the key result it serves. Everyone can add to their own plan.'],
+    ['When is a month counted?', 'As soon as it ends and you record its result. If you record nothing it counts as zero nine days after the month ends. The month still running never lowers your score.'],
     ['What are activities?', 'Tasks from the annual operating plan, each planned month by month. They come from the ERP.'],
     ['What do planned and achieved mean?', 'Planned is the target for the month. Achieved is what was recorded. The percentage compares them.'],
     ['Where do I record achievement?', 'The ERP stays the place where activity actuals are entered. This page shows them; weekly tracker tasks appear underneath as supporting evidence.'],
@@ -152,7 +154,9 @@ export const PAGE_QA: Record<string, { name: string; qa: QA }> = {
     ['What happens if I am late?', 'It may be counted as late for that period. Complete it anyway and tell your manager why.'],
   ] },
   '/me': { name: 'My performance', qa: [
-    ['How is my result calculated?', 'It combines your organisation’s score (for leaders, the organisation you lead) and your own deliverables or key results. The rule per level is under Studio › Configuration.'],
+    ['How is my result calculated?', 'From your activities: achieved ÷ planned each month, averaged up to key results and objectives. Leaders also carry a share of the organisation they lead. The page shows every step: open a key result to see the months.'],
+    ['Why are some key results not counted?', 'They have nothing planned, are not due yet, or have no target and no activities. They are left out, not scored zero.'],
+    ['I changed department. What happens?', 'What you did before stays yours and stays with the old department. A period that covers both adds the parts up by months.'],
     ['What are the bands (like “Exceeds”)?', 'The label for your percentage. The minimum for each band is set in Configuration.'],
     ['Why is my result empty?', 'Nothing is recorded yet for this period, or no scorecard was agreed. Check the period at the top.'],
     ['Does the result go to HR?', 'Results are shown out of 100% and sent to HR on the HR scale set in Configuration.'],
@@ -167,19 +171,11 @@ export const PAGE_QA: Record<string, { name: string; qa: QA }> = {
     ['What is this?', 'A read-only summary of how your organisation, your team and you are doing.'],
     ['Where do I change something I see here?', 'You cannot here. Go to Work › Record (to update results) or ask your head to change plans in Studio.'],
   ] },
-  '/insights/plan': { name: 'Strategic plan', qa: [
-    ['What is this?', 'Where we are going: vision, mission, pillars and goals, for the Group and for your unit.'],
-    ['How do I edit the strategy?', 'Not here. Group Strategy edits it in Studio › Strategy builder.'],
-  ] },
   '/insights/overview': { name: 'Overview', qa: [
     ['What does this show?', 'The big picture for a unit or for all units: OKR score, key results on pace, work and money against plan.'],
     ['How do I see a different unit?', 'Use the Unit selector at the top left of the page. Group roles can also pick “All units”.'],
     ['How do I see a different period?', 'Pick Month / Quarter / Half / Year at the top right.'],
     ['Can I click a number?', 'Yes. Most cards open the page with the detail behind them.'],
-  ] },
-  '/insights/map': { name: 'Strategy map', qa: [
-    ['What is the map?', 'The same chain as “How we cascade”: pillar → goal → objectives → key results, with progress.'],
-    ['What is the difference from How we cascade?', 'How we cascade (in Work) follows your own chain. The Strategy map (in Insights) covers the whole unit or Group.'],
   ] },
   '/insights/kr-followup': { name: 'Key result follow-up', qa: [
     ['Why use this page?', 'To check if the work behind a result is moving: each key result with its deliverables and weekly activities.'],
@@ -190,7 +186,7 @@ export const PAGE_QA: Record<string, { name: string; qa: QA }> = {
     ['Is this a person’s score?', 'No, it is the organisation’s score. People are under Insights › Performance › People.'],
   ] },
   '/insights/people': { name: 'People performance', qa: [
-    ['What is this?', 'Each person’s result for the period. Click a person for their deliverables, key results and trend.'],
+    ['What is this?', 'Each person’s result for the period. Click a person to see how it is made.'],
     ['Why is someone missing?', 'They may have no position linked in this unit, or they have left (leavers are archived, not deleted).'],
     ['Is this final for appraisal?', 'It is the app’s calculation. Managers decide how it is used.'],
   ] },
@@ -226,7 +222,7 @@ export const PAGE_QA: Record<string, { name: string; qa: QA }> = {
   '/studio/activities': { name: 'Activity plan', qa: [
     ['What is this?', 'The operating-plan activities that deliver each key result, with what is planned for each month.'],
     ['I am a team member. What can I do here?', 'Add and edit your own activities, and your own objectives while they are still a draft. You only see and change your own; your unit head and department head plan the rest.'],
-    ['Where does the achievement come from?', 'From the ERP, shown in Work › Activity progress.'],
+    ['Where does the achievement come from?', 'From the ERP, recorded in Work › Activities.'],
     ['An activity has no owner or key result.', 'That is how it is in the ERP. Assign an owner or link a key result here.'],
   ] },
   '/studio/tracker-links': { name: 'Tracker links', qa: [

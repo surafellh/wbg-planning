@@ -7,15 +7,15 @@ import { weekStart } from './lib/calc';
 import { Seg, HelpProvider } from './lib/ui';
 import { Bell } from './lib/social';
 import Login from './pages/Login';
-import { ClaimScreen } from './pages/Claim';
+import { JoinScreen } from './pages/Join';
 import { teamOf } from './pages/Work';
 import { ActivityProgress } from './pages/work/Activities';
 import { LoadMyUnit } from './pages/studio/LoadMyUnit';
 import { NewObjective } from './pages/work/MyGoals';
-import { InboxPage, Me, Today } from './pages/work/Inbox';
+import { InboxPage, Today } from './pages/work/Inbox';
 import { PlanPage } from './pages/work/Plan';
 import { RecordPage } from './pages/work/Record';
-import { OurStrategy, MyInsights, StrategicPlan } from './pages/work/Strategy';
+import { MyInsights, StrategyHub } from './pages/work/Strategy';
 import { Search } from './lib/search';
 
 /* Heavier pages load when they are opened, so the first screen comes up faster. */
@@ -39,7 +39,6 @@ const Backup = lazy(() => import('./pages/studio/More').then(m => ({ default: m.
 const ErpReplan = lazy(() => import('./pages/studio/More').then(m => ({ default: m.ErpReplan })));
 const Overview = lazy(() => import('./pages/insights/Insights').then(m => ({ default: m.Overview })));
 const Alignment = lazy(() => import('./pages/insights/Insights').then(m => ({ default: m.Alignment })));
-const AllUnitsCascade = lazy(() => import('./pages/insights/Insights').then(m => ({ default: m.AllUnitsCascade })));
 const WhoDoesWhat = lazy(() => import('./pages/insights/Insights').then(m => ({ default: m.WhoDoesWhat })));
 const Monitor = lazy(() => import('./pages/studio/Studio').then(m => ({ default: m.Monitor })));
 const StrategyBuilder = lazy(() => import('./pages/studio/Studio').then(m => ({ default: m.StrategyBuilder })));
@@ -53,6 +52,7 @@ const OnTimePage = lazy(() => import('./pages/work/OnTime').then(m => ({ default
 const ActivityPlan = lazy(() => import('./pages/studio/ActivityPlan').then(m => ({ default: m.ActivityPlan })));
 const TrackerLinks = lazy(() => import('./pages/studio/TrackerLinks').then(m => ({ default: m.TrackerLinks })));
 const PillarMatrix = lazy(() => import('./pages/PillarMatrix').then(m => ({ default: m.PillarMatrix })));
+const MyPerformance = lazy(() => import('./pages/work/MyPerformance').then(m => ({ default: m.MyPerformance })));
 const Profile = lazy(() => import('./pages/Profile'));
 const SettingsPeople = lazy(() => import('./pages/Settings').then(m => ({ default: m.SettingsPeople })));
 const SettingsImport = lazy(() => import('./pages/Settings').then(m => ({ default: m.SettingsImport })));
@@ -80,18 +80,19 @@ function useNavItems(win: Win): { label?: string; fold?: boolean; items: Item[] 
       const lead = role !== 'employee'; const team = lead ? teamOf(db, me, ['unit_head', 'planning_head', 'super_admin', 'group_strategy', 'executive'].includes(role)).filter(x => x.id !== me.id) : []; const ids = new Set(team.map(x => x.id));
       const inbox = db.objectives.filter(o => o.status === 'Submitted' && ids.has(o.owner_position_id)).length + db.deliverables.filter(d => d.status === 'done' && ids.has(d.owner_position_id)).length + db.week_reviews.filter(r => ids.has(r.position_id) && r.submitted_at && !r.feedback_at).length + db.scorecards.filter(s => ids.has(s.position_id) && s.status === 'Discuss').length;
       const unread = db.messages.filter(m => m.to_user === me.user_id && !m.read_at).length;
-      const items: Item[] = [{ to: '/today', label: 'Today', icon: I.today }, ...[{ k: 'strategy', to: '/strategy', label: 'How we cascade', icon: I.align }, { k: 'okrs', to: '/okrs', label: role === 'employee' ? 'My OKRs' : 'OKRs by person', icon: I.goals }, { k: 'plan', to: '/plan', label: 'Plan', icon: I.plan }, { k: 'record', to: '/record', label: 'Record', icon: I.deliv }, { k: 'activities', to: '/activities', label: 'Activity progress', icon: I.perf },
-        { k: 'inbox', to: '/inbox', label: 'Inbox', icon: I.inbox, badge: (lead ? inbox : 0) + unread }, { k: 'evaluations', to: '/evaluations', label: 'Evaluations', icon: I.people }, { k: 'ontime', to: '/ontime', label: 'On-time tasks', icon: I.inbox }, { k: 'me', to: '/me', label: 'My performance', icon: I.me }].filter(x => W.work(x.k)).filter(x => x.k !== 'plan' && (x.k !== 'record' || canEnterActuals(db, me, role)))];
+      const items: Item[] = [{ to: '/today', label: 'Today', icon: I.today }, ...[{ k: 'activities', to: '/activities', label: 'Activities', icon: I.plan }, { k: 'okrs', to: '/okrs', label: role === 'employee' ? 'My OKRs' : 'OKRs by person', icon: I.goals },
+        { k: 'strategy', to: '/strategy', label: 'Strategy & cascade', icon: I.strategy }, { k: 'me', to: '/me', label: 'My performance', icon: I.me }, { k: 'inbox', to: '/inbox', label: 'Inbox', icon: I.inbox, badge: (lead ? inbox : 0) + unread },
+        { k: 'evaluations', to: '/evaluations', label: 'Evaluations', icon: I.people }, { k: 'ontime', to: '/ontime', label: 'On-time tasks', icon: I.deliv }, { k: 'record', to: '/record', label: 'Financial actuals', icon: I.money }].filter(x => W.work(x.k)).filter(x => x.k !== 'record' || canEnterActuals(db, me, role))];
       return [{ items }];
     }
-    if (win === 'insights' && !W.fullInsights) return [{ items: [{ to: '/insights/me', label: 'My insights', icon: I.overview }, { to: '/insights/plan', label: 'Strategic plan', icon: I.strategy }] }];
-    if (win === 'insights') return [{ items: [{ to: '/insights/me', label: 'My insights', icon: I.me }, { to: '/insights/plan', label: 'Strategic plan', icon: I.strategy }, { to: '/insights/overview', label: 'Overview', icon: I.overview }, { to: '/insights/map', label: 'Strategy map', icon: I.goals }, { to: '/insights/all-cascade', label: 'All units cascade', icon: I.align }, { to: '/insights/kr-followup', label: 'Key result follow-up', icon: I.deliv }] },
-      { label: 'Performance', items: [{ to: '/insights/performance', label: 'Organisation', icon: I.perf }, { to: '/insights/people', label: 'People', icon: I.me }, ...(moduleOn(db, 'projects') ? [{ to: '/insights/projects', label: 'Projects', icon: I.plan }] : []), { to: '/insights/risks', label: 'Risks', icon: I.goals }] },
-      { label: 'Reports', items: [{ to: '/insights/reports', label: 'Reports', icon: I.reports }, ...(can('seeGroup') ? [{ to: '/insights/group', label: 'Group view', icon: I.strategy }] : [])] }];
-    const f = (xs: (Item & { k: string })[]) => xs.filter(x => W.item(x.k) && !(role === 'employee' && ['/studio/load-unit', '/studio/tracker-links'].includes(x.to)));
+    const n = (xs: (Item & { k: string; when?: boolean })[]) => xs.filter(x => W.ins(x.k) && x.when !== false);
+    if (win === 'insights') return [{ items: n([{ k: 'me', to: '/insights/me', label: 'My insights', icon: I.me }, { k: 'overview', to: '/insights/overview', label: 'Overview', icon: I.overview }, { k: 'kr', to: '/insights/kr-followup', label: 'Key result follow-up', icon: I.deliv }, { k: 'map', to: '/insights/map', label: 'Strategy map', icon: I.goals }]) },
+      { label: 'Performance', items: n([{ k: 'org', to: '/insights/performance', label: 'Organisation', icon: I.perf }, { k: 'people', to: '/insights/people', label: 'People', icon: I.people }, { k: 'projects', to: '/insights/projects', label: 'Projects', icon: I.plan, when: moduleOn(db, 'projects') }, { k: 'risks', to: '/insights/risks', label: 'Risks', icon: I.goals }]) },
+      { label: 'Reports', items: n([{ k: 'reports', to: '/insights/reports', label: 'Reports', icon: I.reports }, { k: 'group', to: '/insights/group', label: 'Group view', icon: I.strategy, when: can('seeGroup') }]) }].filter(g => g.items.length);
+    const f = (xs: (Item & { k: string; fk?: string })[]) => xs.filter(x => W.item(x.k, x.fk) && !(role === 'employee' && ['/studio/load-unit', '/studio/tracker-links'].includes(x.to)));
     const g: { label?: string; fold?: boolean; items: Item[] }[] = [{ items: f([{ k: 'monitor', to: '/studio/monitor', label: 'Process monitor', icon: I.monitor }]) },
-      { label: 'Start here', items: f([{ k: 'okr', to: '/studio/load-unit', label: 'Load my unit', icon: I.res }, { k: 'okr', to: '/studio/okr', label: `${t('objective')} planner`, icon: I.goals }, { k: 'okr', to: '/studio/activities', label: 'Activity plan', icon: I.plan }, { k: 'okr', to: '/studio/tracker-links', label: 'Tracker links', icon: I.plan }]) },
-      { label: 'More planning', fold: true, items: f([{ k: 'strategy', to: '/studio/strategy', label: 'Strategy builder', icon: I.strategy }, { k: 'strategy', to: '/studio/pillars', label: 'Pillar contribution', icon: I.strategy }, { k: 'targets', to: '/studio/targets', label: 'Targets & progress', icon: I.plan }, { k: 'revenue', to: '/studio/revenue', label: 'Revenue plan', icon: I.money }, { k: 'budget', to: '/studio/budget', label: 'Budget', icon: I.money }, { k: 'resources', to: '/studio/resources', label: 'Resources & payments', icon: I.res }, { k: 'rescope', to: '/studio/rescope', label: 'Rescope & change requests', icon: I.plan }, { k: 'calendar', to: '/studio/calendar', label: 'Planning calendar', icon: I.week }]) },
+      { label: 'Start here', items: f([{ k: 'okr', fk: 'load', to: '/studio/load-unit', label: 'Load my unit', icon: I.res }, { k: 'okr', to: '/studio/okr', label: `${t('objective')} planner`, icon: I.goals }, { k: 'okr', fk: 'activities', to: '/studio/activities', label: 'Activity plan', icon: I.plan }, { k: 'okr', fk: 'tracker', to: '/studio/tracker-links', label: 'Tracker links', icon: I.plan }]) },
+      { label: 'More planning', fold: true, items: f([{ k: 'strategy', to: '/studio/strategy', label: 'Strategy builder', icon: I.strategy }, { k: 'strategy', fk: 'pillars', to: '/studio/pillars', label: 'Pillar contribution', icon: I.strategy }, { k: 'targets', to: '/studio/targets', label: 'Targets & progress', icon: I.plan }, { k: 'revenue', to: '/studio/revenue', label: 'Revenue plan', icon: I.money }, { k: 'budget', to: '/studio/budget', label: 'Budget', icon: I.money }, { k: 'resources', to: '/studio/resources', label: 'Resources & payments', icon: I.res }, { k: 'rescope', to: '/studio/rescope', label: 'Rescope & change requests', icon: I.plan }, { k: 'calendar', to: '/studio/calendar', label: 'Planning calendar', icon: I.week }]) },
       { label: 'Performance', items: f([...(moduleOn(db, 'scorecards') ? [{ k: 'scorecards', to: '/studio/scorecards', label: 'Scorecards', icon: I.card }] : []), { k: 'behaviour', to: '/studio/behaviour', label: 'Behavioural evaluation', icon: I.people }, { k: 'projects', to: '/studio/projects', label: 'Project portfolio', icon: I.plan }, { k: 'risks', to: '/studio/risks', label: 'Risk register', icon: I.goals }, ...(moduleOn(db, 'erp_replan') ? [{ k: 'replan', to: '/studio/replan', label: 'ERP OKR replan', icon: I.goals }] : [])]) }];
     if (W.studioAdmin) g.push({ label: 'System', items: [{ to: '/studio/team', label: 'Team & departments', icon: I.people }, { to: '/studio/framework', label: 'Configuration', icon: I.cog }, { to: '/studio/people', label: 'People & access', icon: I.people }, { to: '/studio/import', label: 'Data import', icon: I.res }, { to: '/studio/backup', label: 'Backup & restore', icon: I.res }, { to: '/studio/audit', label: 'Changes & undo', icon: I.audit }] });
     else { const it = [...(W.team ? [{ to: '/studio/team', label: 'Team & departments', icon: I.people }] : []), ...(W.audit ? [{ to: '/studio/audit', label: 'Changes & undo', icon: I.audit }] : [])]; if (it.length) g.push({ label: 'System', items: it }); }
@@ -130,32 +131,34 @@ function Shell() {
   useEffect(() => { setSide(false); window.scrollTo(0, 0); }, [loc.pathname]);
   if (loading) return <div className="login"><p className="note">Loading…</p></div>;
   if (error) return <div className="login"><div className="card"><h2>Could not load</h2><p className="note">{error}</p><button className="btn" onClick={() => location.reload()}>Try again</button></div></div>;
-  if (!me) return <ClaimScreen />;
+  if (!me) return <JoinScreen />;
   const isAdmin = myPositions.some(p => p.role === 'super_admin');
   const wins: [Win, string][] = [['work', 'Work'], ...(W.insights ? [['insights', 'Insights'] as [Win, string]] : []), ...(W.studio ? [['studio', 'Studio'] as [Win, string]] : [])];
   const firstStudio = ['monitor', 'okr', 'targets', 'revenue', 'budget', 'strategy', 'resources', 'rescope', 'calendar', 'scorecards', 'projects'].find(k => W.item(k)) || 'monitor';
-  const go = (w: Win) => nav(w === 'work' ? '/today' : w === 'insights' ? (W.fullInsights ? '/insights/overview' : '/insights/me') : '/studio/' + firstStudio);
-  const S = (k: string, el: ReactNode) => ok(W.studio && W.item(k), el);
+  const firstIns = (([['overview', 'overview'], ['me', 'me'], ['org', 'performance'], ['people', 'people'], ['kr', 'kr-followup'], ['reports', 'reports'], ['risks', 'risks'], ['group', 'group']] as [string, string][]).find(([k]) => W.ins(k)) || ['me', 'me'])[1].replace(/^/, '/insights/');
+  const go = (w: Win) => nav(w === 'work' ? '/today' : w === 'insights' ? firstIns : '/studio/' + firstStudio);
+  const S = (k: string, el: ReactNode, fk?: string) => ok(W.studio && W.item(k, fk), el);
+  const N = (k: string, el: ReactNode) => ok(W.ins(k), el);
   const ok = (cond: boolean, el: ReactNode) => cond ? el : <Navigate to="/today" replace />;
   return <div className={'shell win-' + win}>
     <aside className={'side' + (side ? ' open' : '')}>
       <div className="brand"><span>WBG</span>Planning<span className="sp" /><a href="/" title="Back to the weekly tracker" style={{ fontSize: 12, marginRight: 8, color: 'inherit', textDecoration: 'underline' }}>Weekly tracker ↩</a><Bell /></div>
-      <div style={{ padding: '0 10px 8px' }}><Search /></div>
+      {W.on('fn.search') && <div style={{ padding: '0 10px 8px' }}><Search /></div>}
       {wins.length > 1 && <div className="winsw" role="tablist" aria-label="Window">{wins.map(([k, l]) => <button key={k} role="tab" aria-selected={win === k} className={win === k ? 'on' : ''} onClick={() => go(k)}>{l}</button>)}</div>}
-      <nav aria-label="Main">{groups.map((g, gi) => <div key={gi} className="navg">{g.fold ? <details open={g.items.some(it => loc.pathname.startsWith(it.to))} key={loc.pathname.startsWith('/studio') ? g.items.some(it => loc.pathname.startsWith(it.to)) + '' : 'x'}><summary className="navl" style={{ cursor: 'pointer' }}>{g.label}</summary>{g.items.map(it => <NavLink key={it.to} to={it.to} className={({ isActive }) => 'mod' + (isActive || (it.to === '/strategy' && loc.pathname.startsWith('/goals')) || (it.to === '/insights/map' && loc.pathname === '/insights/alignment') || (it.to === '/insights/people' && loc.pathname === '/insights/people-work') ? ' on' : '')}><Ico d={it.icon} /><span>{it.label}</span>{it.badge ? <i className="cnt">{it.badge}</i> : null}</NavLink>)}</details> : <>{g.label && <div className="navl">{g.label}</div>}{g.items.map(it => <NavLink key={it.to} to={it.to} className={({ isActive }) => 'mod' + (isActive || (it.to === '/strategy' && loc.pathname.startsWith('/goals')) || (it.to === '/insights/map' && loc.pathname === '/insights/alignment') || (it.to === '/insights/people' && loc.pathname === '/insights/people-work') ? ' on' : '')}><Ico d={it.icon} /><span>{it.label}</span>{it.badge ? <i className="cnt">{it.badge}</i> : null}</NavLink>)}</>}</div>)}</nav>
+      <nav aria-label="Main">{groups.map((g, gi) => <div key={gi} className="navg">{g.fold ? <details open={g.items.some(it => loc.pathname.startsWith(it.to))} key={loc.pathname.startsWith('/studio') ? g.items.some(it => loc.pathname.startsWith(it.to)) + '' : 'x'}><summary className="navl" style={{ cursor: 'pointer' }}>{g.label}</summary>{g.items.map(it => <NavLink key={it.to} to={it.to} className={({ isActive }) => 'mod' + (isActive || (it.to === '/strategy' && loc.pathname.startsWith('/goals')) || (it.to === '/insights/people' && loc.pathname === '/insights/people-work') ? ' on' : '')}><Ico d={it.icon} /><span>{it.label}</span>{it.badge ? <i className="cnt">{it.badge}</i> : null}</NavLink>)}</details> : <>{g.label && <div className="navl">{g.label}</div>}{g.items.map(it => <NavLink key={it.to} to={it.to} className={({ isActive }) => 'mod' + (isActive || (it.to === '/strategy' && loc.pathname.startsWith('/goals')) || (it.to === '/insights/people' && loc.pathname === '/insights/people-work') ? ' on' : '')}><Ico d={it.icon} /><span>{it.label}</span>{it.badge ? <i className="cnt">{it.badge}</i> : null}</NavLink>)}</>}</div>)}</nav>
       <div className="sbot">
         <NavLink to="/profile" className="who" title="My profile and password" style={{ display: 'block', color: 'inherit', textDecoration: 'none' }}><b>{me.holder_name || me.title}</b>{me.title} · {ROLE_NAME[role]} · <u>My profile</u></NavLink>
         {isAdmin && <SeeAs />}
-        <button className="mod" onClick={() => setSpace(SPACE === 'demo' ? 'live' : 'demo')} title={SPACE === 'demo' ? 'Go back to the real planning space' : 'Open the practice space — nothing you enter there is real'}><Ico d="M5 4h14v12H5zM9 20h6M12 16v4" /><span>{SPACE === 'demo' ? 'Back to Live' : 'Open Demo'}</span></button>
+        {(SPACE === 'demo' || W.on('fn.demo')) && <button className="mod" onClick={() => setSpace(SPACE === 'demo' ? 'live' : 'demo')} title={SPACE === 'demo' ? 'Go back to the real planning space' : 'Open the practice space — nothing you enter there is real'}><Ico d="M5 4h14v12H5zM9 20h6M12 16v4" /><span>{SPACE === 'demo' ? 'Back to Live' : 'Open Demo'}</span></button>}
         <button className="mod" onClick={() => sb.auth.signOut()}><Ico d="M15 12H4m0 0l4-4m-4 4l4 4M14 4h5a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-5" /><span>Sign out</span></button>
       </div>
     </aside>
     <div className="mainw">
       <div className="topm"><button className="burger" onClick={() => setSide(true)} aria-label="Menu">☰</button><b>WBG Planning</b><span className="sp" /><Bell /></div>
       {SPACE === 'demo' && <div className="banner warn" style={{ margin: '12px 28px 0' }}><b>Demo</b> — a practice copy to explain how the system works. Anything you enter here is not real and is kept apart from Live. <button className="btn sm" onClick={() => setSpace('live')}>Go to Live</button></div>}
-      <SportBanner />
-      {!viewAs && <HappyPopup />}
-      {!viewAs && <JokeToast />}
+      {W.on('today.sport') && <SportBanner />}
+      {!viewAs && W.on('today.happy') && <HappyPopup />}
+      {!viewAs && W.on('today.happy') && <JokeToast />}
       {viewAs && <div className="banner" style={{ margin: '12px 28px 0' }}>Previewing as <b>{me.holder_name || me.title}</b> ({ROLE_NAME[role]}). <button className="btn sm" onClick={() => setViewAs(null)}>Back to myself</button></div>}
       <Suspense fallback={<p className="note" style={{ padding: 28 }}>Loading…</p>}><Routes>
         <Route path="/" element={<Navigate to="/today" replace />} />
@@ -163,10 +166,10 @@ function Shell() {
         <Route path="/today" element={<Today />} />
         <Route path="/okrs" element={ok(W.work('okrs'), <MyOkrs />)} />
         <Route path="/activities" element={ok(W.work('activities'), <ActivityProgress />)} />
-        <Route path="/strategy" element={ok(W.work('strategy'), <OurStrategy />)} />
+        <Route path="/strategy" element={ok(W.work('strategy'), <StrategyHub />)} />
         <Route path="/my-insights" element={<Navigate to="/insights/me" replace />} />
-        <Route path="/insights/me" element={ok(W.insights, <MyInsights />)} />
-        <Route path="/insights/plan" element={ok(W.insights, <StrategicPlan />)} />
+        <Route path="/insights/me" element={N('me', <MyInsights />)} />
+        <Route path="/insights/plan" element={<Navigate to="/strategy?view=plan" replace />} />
         <Route path="/plan" element={ok(W.work('plan'), <PlanPage />)} />
         <Route path="/record" element={ok(W.work('record'), <RecordPage />)} />
         <Route path="/week" element={<Navigate to="/record" replace />} />
@@ -176,33 +179,33 @@ function Shell() {
         <Route path="/inbox" element={ok(W.work('inbox'), <InboxPage />)} />
         <Route path="/evaluations" element={ok(W.work('evaluations'), <EvaluationsPage />)} />
         <Route path="/ontime" element={ok(W.work('ontime'), <OnTimePage />)} />
-        <Route path="/me" element={<Me />} />
+        <Route path="/me" element={ok(W.work('me'), <MyPerformance />)} />
         <Route path="/profile" element={<Profile />} />
         {/* Insights window */}
-        <Route path="/insights" element={<Navigate to={W.fullInsights ? '/insights/overview' : '/insights/me'} replace />} />
-        <Route path="/insights/overview" element={ok(W.fullInsights, <Overview />)} />
-        <Route path="/insights/strategy" element={<Navigate to="/insights/plan" replace />} />
-        <Route path="/insights/map" element={ok(W.fullInsights, <GoalsMap />)} />
-        <Route path="/insights/all-cascade" element={ok(W.fullInsights, <AllUnitsCascade />)} />
-        <Route path="/insights/alignment" element={ok(W.fullInsights, <Alignment />)} />
-        <Route path="/insights/kr-followup" element={ok(W.fullInsights, <KrFollowUp />)} />
-        <Route path="/insights/people-work" element={ok(W.fullInsights, <WhoDoesWhat />)} />
-        <Route path="/insights/performance" element={ok(W.fullInsights, <PerfOrg />)} />
-        <Route path="/insights/people" element={ok(W.fullInsights, <PerfPeople />)} />
-        <Route path="/insights/reports" element={ok(W.fullInsights, <Reports />)} />
-        <Route path="/insights/group" element={ok(W.fullInsights, <GroupView />)} />
+        <Route path="/insights" element={<Navigate to={firstIns} replace />} />
+        <Route path="/insights/overview" element={N('overview', <Overview />)} />
+        <Route path="/insights/strategy" element={<Navigate to="/strategy?view=plan" replace />} />
+        <Route path="/insights/map" element={W.ins('map') ? <GoalsMap /> : <Navigate to="/strategy" replace />} />
+        <Route path="/insights/all-cascade" element={<Navigate to="/strategy?view=units" replace />} />
+        <Route path="/insights/alignment" element={W.ins('map') ? <Alignment /> : <Navigate to="/strategy" replace />} />
+        <Route path="/insights/kr-followup" element={N('kr', <KrFollowUp />)} />
+        <Route path="/insights/people-work" element={N('people', <WhoDoesWhat />)} />
+        <Route path="/insights/performance" element={N('org', <PerfOrg />)} />
+        <Route path="/insights/people" element={N('people', <PerfPeople />)} />
+        <Route path="/insights/reports" element={N('reports', <Reports />)} />
+        <Route path="/insights/group" element={N('group', <GroupView />)} />
         <Route path="/insights/pillars" element={<Navigate to="/insights/reports?tab=pillars" replace />} />
-        <Route path="/studio/pillars" element={S('strategy', <PillarMatrix />)} />
-        <Route path="/insights/projects" element={ok(W.fullInsights, <Portfolio />)} />
-        <Route path="/insights/risks" element={ok(W.fullInsights, <RiskRegister />)} />
+        <Route path="/studio/pillars" element={S('strategy', <PillarMatrix />, 'pillars')} />
+        <Route path="/insights/projects" element={N('projects', <Portfolio />)} />
+        <Route path="/insights/risks" element={N('risks', <RiskRegister />)} />
         {/* Studio window */}
         <Route path="/studio" element={<Navigate to={'/studio/' + firstStudio} replace />} />
         <Route path="/studio/monitor" element={S('monitor', <Monitor />)} />
         <Route path="/studio/strategy" element={S('strategy', <StrategyBuilder />)} />
         <Route path="/studio/okr" element={S('okr', <OkrPlan />)} />
-        <Route path="/studio/activities" element={S('okr', <ActivityPlan />)} />
-        <Route path="/studio/load-unit" element={S('okr', role === 'employee' ? <Navigate to="/studio/okr" replace /> : <LoadMyUnit />)} />
-        <Route path="/studio/tracker-links" element={S('okr', role === 'employee' ? <Navigate to="/studio/okr" replace /> : <TrackerLinks />)} />
+        <Route path="/studio/activities" element={S('okr', <ActivityPlan />, 'activities')} />
+        <Route path="/studio/load-unit" element={S('okr', role === 'employee' ? <Navigate to="/studio/okr" replace /> : <LoadMyUnit />, 'load')} />
+        <Route path="/studio/tracker-links" element={S('okr', role === 'employee' ? <Navigate to="/studio/okr" replace /> : <TrackerLinks />, 'tracker')} />
         <Route path="/studio/targets" element={S('targets', <GoalsQuarter />)} />
         <Route path="/studio/revenue" element={S('revenue', <RevenuePlan />)} />
         <Route path="/studio/budget" element={S('budget', <BudgetPlan />)} />

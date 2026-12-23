@@ -1,18 +1,17 @@
 import { useMemo, useState } from 'react';
 import { useData, byId, isVacant, visiblePositionIds, ROLE_NAME, type Row } from '../../lib/data';
-import { personOkrs, hasOkrWork, krState, objScore, activityIn, periodMonths, fmt, pct } from '../../lib/calc';
-import { Page, Cmd, Ring, Bar, Empty, PeriodPicker, usePeriod, UnitPicker } from '../../lib/ui';
-import { KrDrawer } from '../Goals';
+import { personOkrs, hasOkrWork, krState, objScore, activityDue, plannedIn, fmt, pct } from '../../lib/calc';
+import { Page, Cmd, Ring, Bar, Empty, PeriodPicker, usePeriod, Seg } from '../../lib/ui';
+import { KrDrawer, PersonCascade } from '../Goals';
 
 const LV: Record<string, string> = { unit: 'Unit', department: 'Department', division: 'Division', individual: 'Personal' };
 
 /** OKRs by person, uncluttered: objective → key result → activity, for one person or for everyone in the leader's scope. */
 export default function MyOkrs() {
-  const { db, me, role, unit } = useData(); const [p, setP] = usePeriod(); const [who, setWho] = useState<string>('me'); const [kr, setKr] = useState<string | null>(null);
+  const { db, me, role, unit } = useData(); const [p, setP] = usePeriod(); const [who, setWho] = useState<string>('me'); const [kr, setKr] = useState<string | null>(null); const [tree, setTree] = useState(false);
   const lead = !!me && role !== 'employee' && role !== 'none'; const group = ['super_admin', 'group_strategy', 'executive'].includes(role);
   const vis = useMemo(() => db && me ? visiblePositionIds(db, me, role, unit) : new Set<string>(), [db, me, role, unit]);
   if (!db || !me) return null;
-  const months = periodMonths(p);
   const people = db.positions.filter(x => vis.has(x.id) && !isVacant(x) && (group ? x.unit_id === unit || x.id === me.id : true))
     .filter(x => hasOkrWork(db, x.id))
     .sort((a, b) => (a.id === me.id ? -1 : b.id === me.id ? 1 : 0) || String(a.holder_name || a.title).localeCompare(String(b.holder_name || b.title)));
@@ -27,9 +26,9 @@ export default function MyOkrs() {
           {ks.map(k => { const s = krState(db, k, p); const acts = db.activity_plan_lines.filter(a => a.key_result_id === k.id && a.owner_position_id === pos.id && !a._hidden && vis.has(a.owner_position_id));
             return <div key={k.id} style={{ marginLeft: 18, marginTop: 6 }}>
               <div className="kr" role="button" tabIndex={0} onClick={() => setKr(k.id)} onKeyDown={e => { if (e.key === 'Enter') setKr(k.id); }}><span>◎</span><span>{k.title}{k.weight != null && <span className="note"> · {fmt(Number(k.weight))}% of the objective</span>}</span><span className="hide-s"><Bar p={s.progress} /></span><span className="w">{pct(s.progress)}</span></div>
-              {acts.sort((a, b) => (a.sort || 0) - (b.sort || 0)).map(a => { const r = activityIn(a, months);
+              {acts.sort((a, b) => (a.sort || 0) - (b.sort || 0)).map(a => { const r = activityDue(a, { ...p, who: pos.id });
                 return <div key={a.id} className="krline" style={{ marginLeft: 22, display: 'flex', gap: 10, alignItems: 'center', padding: '3px 0' }}><span style={{ flex: 1 }}>✓ {a.name}<span className="note"> · {a.uom || ''}{a.uom ? ' · ' : ''}{a.target_logic}</span></span>
-                  <span className="note hide-s">{r.plan != null ? `${fmt(r.actual ?? 0, 1)} / ${fmt(r.plan, 1)}` : 'nothing planned'}</span><span className="hide-s" style={{ width: 90 }}><Bar p={r.pct == null ? null : Math.min(r.pct, 1)} /></span><span className="w">{r.pct == null ? '—' : pct(Math.min(r.pct, 1))}</span></div>; })}
+                  <span className="note hide-s">{r.plan != null ? `${fmt(r.actual ?? 0, 1)} / ${fmt(r.plan, 1)}` : plannedIn(a, p) ? 'not due yet' : 'nothing planned'}</span><span className="hide-s" style={{ width: 90 }}><Bar p={r.pct == null ? null : Math.min(r.pct, 1)} /></span><span className="w">{r.pct == null ? '—' : pct(Math.min(r.pct, 1))}</span></div>; })}
               {!acts.length && <div className="note" style={{ marginLeft: 22 }}>{k.measure === 'rollup' ? 'Combined from the key results below it.' : 'No activities yet.'}</div>}
             </div>; })}
           {!ks.length && <p className="note" style={{ marginLeft: 18 }}>No key results for this person under this objective.</p>}
@@ -38,8 +37,8 @@ export default function MyOkrs() {
   };
   return <Page title={lead ? 'OKRs by person' : 'My OKRs'} desc="Each objective with its key results, and each key result with its activities, in one view."
     help={<><p>Objective → key results → activities. Click a key result to open its detail. The bars show progress for the period you pick.</p>{lead && <p>Pick a person to see only theirs, or "Everyone" to list them all. {group ? 'Choose the unit at the top first.' : 'You see the people in your department or unit.'}</p>}</>}>
-    <Cmd right={<>{group && <UnitPicker />}{lead && <select value={who} onChange={e => setWho(e.target.value)}><option value="me">Me</option><option value="all">Everyone ({people.length})</option>{people.filter(x => x.id !== me.id).map(x => <option key={x.id} value={x.id}>{x.holder_name || x.title}</option>)}</select>}<PeriodPicker value={p} onChange={setP} /></>} />
-    {!sel.length ? <Empty>{who === 'me' ? 'No objectives, key results or activities are linked to you yet.' : 'Nobody to show.'}</Empty> : sel.map(x => <Person key={x.id} pos={x} />)}
+    <Cmd right={<>{lead && <Seg value={tree ? 'tree' : 'list'} options={[['list', 'One by one'], ['tree', 'Who reports to whom']]} onChange={v => setTree(v === 'tree')} />}{lead && !tree && <select value={who} onChange={e => setWho(e.target.value)}><option value="me">Me</option><option value="all">Everyone ({people.length})</option>{people.filter(x => x.id !== me.id).map(x => <option key={x.id} value={x.id}>{x.holder_name || x.title}</option>)}</select>}<PeriodPicker value={p} onChange={setP} /></>} />
+    {tree && lead && unit ? <PersonCascade unit={group ? unit : me.unit_id} p={p} /> : !sel.length ? <Empty>{who === 'me' ? 'No objectives, key results or activities are linked to you yet.' : 'Nobody to show.'}</Empty> : sel.map(x => <Person key={x.id} pos={x} />)}
     {kr && <KrDrawer id={kr} p={p} onClose={() => setKr(null)} />}
   </Page>;
 }

@@ -1,13 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { sb, fetchAll, fetchAllRpc } from './supabase';
 import { setCalendar, lineScope, type LineScope } from './calc';
+import { featureOn } from './features';
 
 export const TABLES = ['org_units', 'positions', 'profiles', 'app_settings', 'group_pillars', 'group_goals', 'unit_pillars', 'unit_goals', 'objectives', 'key_results', 'kr_targets', 'kr_plan_links', 'check_ins',
   'projects', 'plan_lines', 'actuals', 'cash_items', 'cash_values', 'activity_plan_lines', 'funds', 'need_priority', 'plan_status', 'rescopes', 'deliverables', 'activities', 'scorecards', 'scorecard_items', 'kpis', 'kpi_values', 'comments', 'notifications', 'position_claims', 'kr_month_targets', 'strategy_statements', 'week_reviews', 'messages', 'pmo_projects', 'cash_actual', 'cash_weekly', 'fund_months', 'need_schedule', 'need_plan', 'pmo_progress', 'project_phases', 'deliverable_files', 'activity_evidence', 'activity_notes', 'pillar_focus', 'unit_size', 'risks', 'risk_reviews'] as const;
 const ORDER: Record<string, string> = { app_settings: 'key', cash_values: 'item_id', funds: 'unit_id', need_priority: 'unit_id', plan_status: 'unit_id', kr_targets: 'kr_id', kpi_values: 'kpi_id', kr_plan_links: 'kr_id', kr_month_targets: 'kr_id', strategy_statements: 'unit_id', cash_actual: 'unit_id', cash_weekly: 'unit_id', fund_months: 'unit_id', need_plan: 'unit_id', pmo_progress: 'project_id', project_phases: 'sort', deliverable_files: 'created_at', activity_evidence: 'created_at', activity_notes: 'updated_at', pillar_focus: 'unit_id', unit_size: 'unit_id', risks: 'code', risk_reviews: 'created_at' };
 export type Row = Record<string, any>;
 /** Tables added by later migrations: loaded when present, empty (and listed in db.missing) when the migration is not applied yet. */
-export const OPTIONAL_TABLES = ['ontime_tasks', 'ontime_submissions', 'tracker_task_links'] as const;
+export const OPTIONAL_TABLES = ['ontime_tasks', 'ontime_submissions', 'tracker_task_links', 'position_history'] as const;
 export type DB = { [K in (typeof TABLES)[number]]: Row[] } & { [K in (typeof OPTIONAL_TABLES)[number]]: Row[] } & { settings: Record<string, any>; cache: Map<string, any>; positions_all: Row[]; missing: string[] };
 
 export type Role = 'super_admin' | 'group_strategy' | 'executive' | 'unit_head' | 'planning_head' | 'finance' | 'dept_head' | 'div_head' | 'employee' | 'none';
@@ -143,22 +144,27 @@ export const STUDIO_ITEMS: Record<string, string[]> = {
   risks: ['super_admin', 'group_strategy', 'unit_head', 'planning_head'],
 };
 export const STUDIO_LABELS: Record<string, string> = { monitor: 'Process monitor', strategy: 'Strategy builder', okr: 'Objective planner', targets: 'Targets & progress', revenue: 'Revenue plan', budget: 'Budget', resources: 'Resources', rescope: 'Rescope & versions', calendar: 'Planning calendar', scorecards: 'Scorecards', projects: 'Project portfolio', replan: 'ERP OKR replan', behaviour: 'Behavioural evaluation', risks: 'Risk register' };
-export const WORK_PAGES: Record<string, string> = { strategy: 'How we cascade', okrs: 'OKRs by person', plan: 'Plan', record: 'Record', inbox: 'Inbox', evaluations: 'Evaluations', ontime: 'On-time tasks', me: 'My performance' };
+export const WORK_PAGES: Record<string, string> = { strategy: 'Strategy & cascade', okrs: 'OKRs by person', plan: 'Plan', record: 'Record', inbox: 'Inbox', evaluations: 'Evaluations', ontime: 'On-time tasks', me: 'My performance' };
 /** Optional modules (Studio → Configuration → Modules). */
 /** Modules listed in OFF_BY_DEFAULT stay hidden until switched on in Studio → Configuration → Modules. */
 const OFF_BY_DEFAULT = ['scorecards'];
 export function moduleOn(db: DB | null, k: string) { const m = db?.settings.modules || {}; return OFF_BY_DEFAULT.includes(k) ? m[k]?.enabled === true : m[k]?.enabled !== false; }
-/** Which windows a role can open (configurable in Studio → Framework & rules). */
+/** What the signed-in person sees: a rule in Configuration → Show & hide wins, otherwise the page's usual roles. */
 export function useWindows() {
   const { db, role, me } = useData(); const w = db?.settings.windows || {};
   const has = (k: string, def: string[]) => ((w[k] as string[]) || def).includes(role);
   const items = { ...STUDIO_ITEMS, ...(db?.settings.studio_items || {}) } as Record<string, string[]>;
   const pmo = db?.org_units.find(o => o.id === me?.org_unit_id)?.code === 'pmo';
-  const item = (k: string) => (items[k] || []).includes(role) || (k === 'projects' && pmo);
+  const roleItem = (k: string) => (items[k] || []).includes(role) || (k === 'projects' && pmo);
   const studioAdmin = has('studio_admin', ['super_admin', 'group_strategy']);
-  const wp = db?.settings.work_pages || {}; const work = (k: string) => !wp[k] || (wp[k] as string[]).includes(role);
+  const on = (k: string, def = true) => featureOn(db, k, me, role, def);
+  const wp = db?.settings.work_pages || {}; const work = (k: string) => on('work.' + k, !wp[k] || (wp[k] as string[]).includes(role));
   const full = has('insights', ['super_admin', 'group_strategy', 'executive', 'unit_head', 'planning_head', 'finance', 'dept_head', 'div_head']);
-  return { work, fullInsights: full, insights: full || moduleOn(db, 'member_insights'), insightsAll: has('insights', ['super_admin', 'group_strategy', 'executive', 'unit_head', 'planning_head', 'finance', 'dept_head', 'div_head']), studio: has('studio', ['super_admin', 'group_strategy', 'planning_head', 'finance', 'unit_head', 'dept_head', 'div_head', 'employee']), studioAdmin, team: studioAdmin || ['unit_head', 'planning_head', 'dept_head', 'div_head'].includes(role), audit: studioAdmin || ['unit_head', 'planning_head'].includes(role), item: (k: string) => (k === 'projects' && !moduleOn(db, 'projects') ? false : studioAdmin || item(k)) };
+  const item = (k: string, fk = k) => (k === 'projects' && !moduleOn(db, 'projects') ? false : on('st.' + fk, studioAdmin || roleItem(k)));
+  const ins = (k: string) => on('ins.' + k, k === 'me' ? full || moduleOn(db, 'member_insights') : full);
+  const team = on('st.team', studioAdmin || ['unit_head', 'planning_head', 'dept_head', 'div_head'].includes(role)), audit = on('st.audit', studioAdmin || ['unit_head', 'planning_head'].includes(role));
+  return { on, work, ins, item, team, audit, studioAdmin, fullInsights: full, insights: ['me', 'overview', 'kr', 'org', 'people', 'projects', 'risks', 'reports', 'group'].some(ins),
+    studio: has('studio', ['super_admin', 'group_strategy', 'planning_head', 'finance', 'unit_head', 'dept_head', 'div_head', 'employee']) };
 }
 /** Who may enter financial actuals: the roles set in Studio → Configuration → Access (default Finance, planners, Group) plus members of the organisations chosen there (e.g. the Finance department). */
 export function canEnterActuals(db: DB | null, me: Row | null, role: string) {
@@ -185,7 +191,7 @@ export function managerOf(db: DB, pos: Row): Row | undefined {
 }
 function orgHead(db: DB, pos: Row): Row | undefined {
   let org = db.org_units.find(u => u.id === pos.org_unit_id);
-  while (org) { const h = db.positions.find(p => p.org_unit_id === org!.id && p.level !== 'employee' && p.id !== pos.id && !isVacant(p)); if (h) return h; org = db.org_units.find(u => u.id === org!.parent_id); }
+  while (org) { const h = db.positions.find(p => p.org_unit_id === org!.id && p.level !== 'employee' && p.id !== pos.id && !isVacant(p) && !(org!.kind !== 'unit' && org!.kind !== 'group' && ['super_admin', 'group_strategy', 'executive'].includes(p.role))); if (h) return h; org = db.org_units.find(u => u.id === org!.parent_id); }
   return undefined;
 }
 

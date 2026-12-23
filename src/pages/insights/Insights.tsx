@@ -46,7 +46,7 @@ function ObjDrawer({ o, p, onClose }: { o: Row; p: Period; onClose: () => void }
     <div className="crumbs">{chain.map((c, i) => <span key={i}>{c}</span>)}<span><b>this</b></span></div>
     <div className="g3"><div className="tile"><div className="tv">{pct(objScore(db, o, p))}</div><div className="tl">{periodLabel(p)} score</div></div><div className="tile"><div className="tv">{krsOf(db, o.id).length}</div><div className="tl">{t('key_result', true)}</div></div><div className="tile"><div className="tv">{o.status}</div><div className="tl">{posName(db, o.owner_position_id)}</div></div></div>
     <div>{krsOf(db, o.id).map(k => { const s = krState(db, k, p); return <div key={k.id} className="lg row click" onClick={() => setKr(k.id)}><span style={{ flex: 1 }}>{k.title}<div className="mini">{posName(db, k.owner_position_id)} · weight {Math.round(Number(k.weight) || 0)}%</div></span><Bar p={s.progress} /><StatePill s={s} /></div>; })}</div>
-    <div><h4>Comments</h4><Thread entity="objective" id={o.id} link="/insights/alignment" title={o.text} /></div>
+    <div><h4>Comments</h4><Thread entity="objective" id={o.id} link="/strategy" title={o.text} /></div>
     {kr && <KrDrawer id={kr} p={p} onClose={() => setKr(null)} />}
   </Drawer>;
 }

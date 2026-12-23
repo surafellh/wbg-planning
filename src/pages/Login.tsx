@@ -30,6 +30,6 @@ export default function Login({ session, onDone, temp }: { session: any; onDone?
       {mode !== 'up' && <button type="button" className="linkbtn" onClick={() => setMode('up')}>Create account</button>}
       {mode !== 'forgot' && <button type="button" className="linkbtn" onClick={() => setMode('forgot')}>Forgot password</button>}
     </div>}
-    {mode !== 'reset' && <p className="note">First time here? Choose <b>Create account</b> with your company email — passwords from the weekly tracker do not carry over. After that, just sign in. Your access follows the position your email is on. Can't get in? Ask Corporate Planning for a temporary password.</p>}
+    {mode !== 'reset' && <p className="note">First time here? Choose <b>Create account</b> with your company email — passwords from the weekly tracker do not carry over. Then pick your unit and department and start. Can't get in? Ask Corporate Planning for a temporary password.</p>}
   </form></div>;
 }

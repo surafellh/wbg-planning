@@ -1,7 +1,7 @@
 /* STUDIO WINDOW — advanced, editable views: process monitor, strategy builder, scorecards, framework & rules, audit. */
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useData, useSave, useTerms, byId, posName, ROLE_NAME, FRAMEWORKS, STUDIO_ITEMS, STUDIO_LABELS, WORK_PAGES, CAPS, moduleOn, type DB, type Row } from '../../lib/data';
+import { useData, useSave, useTerms, byId, posName, ROLE_NAME, FRAMEWORKS, CAPS, moduleOn, type DB, type Row } from '../../lib/data';
 import { sb } from '../../lib/supabase';
 import { krsOf, krState, currentPeriod, subtreeIds, weekStart, ymd, workStats, delivScore, lastActualMonth, MONTHS, qOfMonth, curMonth, pct, fmt, krTarget, cutoffLabel } from '../../lib/calc';
 import { Page, Cmd, Pill, Modal, Empty, Seg, NumIn, Bar, UnitPicker , MoreMenu, WeightSplit, splitColor } from '../../lib/ui';
@@ -9,7 +9,8 @@ import { planStatus } from '../OkrPlan';
 import { openRescope } from '../AnnualPlan';
 import { proposeScorecard, ScorecardEditor } from '../work/Inbox';
 import { IdentityModal } from '../Goals';
-import { SettingsRules, ScoringRules } from '../Settings';
+import { SettingsRules, ScoringRules, JoinSettings } from '../Settings';
+import { ShowHide } from './ShowHide';
 
 /* ---------- Process monitor (planning cycle and system health, like a submission monitor) ---------- */
 type Cell = { v: string; tone: 'good' | 'warn' | 'bad' | 'none'; tip?: string };
@@ -160,22 +161,21 @@ export function Scorecards() {
 
 /* ---------- Framework, windows and rules ---------- */
 export function Framework() {
-  const { db, can, user } = useData(); const save = useSave(); const [tab, setTab] = useState(() => new URLSearchParams(location.search).get('tab') || 'framework'); if (!db) return null;
+  const { db, can, user } = useData(); const save = useSave(); const [tab, setTab] = useState(() => new URLSearchParams(location.search).get('tab') || 'show'); if (!db) return null;
   const f = db.settings.framework || { type: 'okr', labels: {} }; const w = db.settings.windows || {}; const req = db.settings.framework_request || {};
-  const items = { ...STUDIO_ITEMS, ...(db.settings.studio_items || {}) } as Record<string, string[]>; const wr = db.settings.work_rules || {}; const tax = db.settings.tax_rate || { rate: 30 };
-  const cal = db.settings.calendar || {}; const cur = db.settings.current || {}; const ap = db.settings.approvals || {}; const nt = db.settings.notify || {}; const mods = db.settings.modules || {}; const wp = db.settings.work_pages || {}; const ae = db.settings.actuals_entry || {};
+  const wr = db.settings.work_rules || {}; const tax = db.settings.tax_rate || { rate: 30 };
+  const cal = db.settings.calendar || {}; const cur = db.settings.current || {}; const ap = db.settings.approvals || {}; const nt = db.settings.notify || {}; const mods = db.settings.modules || {}; const ae = db.settings.actuals_entry || {};
   const put = (key: string, value: any, msg = 'Saved') => save(() => sb.from('app_settings').upsert({ key, value }), ['app_settings'], msg);
   const base = (FRAMEWORKS[f.type] || FRAMEWORKS.okr).labels; const roles = Object.keys(ROLE_NAME).filter(r => r !== 'none');
   const toggle = (win: string, r: string) => { const cur: string[] = w[win] || []; put('windows', { ...w, [win]: cur.includes(r) ? cur.filter(x => x !== r) : [...cur, r] }); };
-  const toggleItem = (k: string, r: string) => { const cur = items[k] || []; put('studio_items', { ...items, [k]: cur.includes(r) ? cur.filter(x => x !== r) : [...cur, r] }); };
-  const toggleWork = (k: string, r: string) => { const cur: string[] = wp[k] || roles; put('work_pages', { ...wp, [k]: cur.includes(r) ? cur.filter(x => x !== r) : [...cur, r] }); };
   const aeRoles: string[] = ae.roles || ['super_admin', 'group_strategy', 'finance', 'planning_head', 'unit_head'];
   const yearStart = curMonth() === 1;
   const Mx = ({ rows, has, on }: { rows: [string, string][]; has: (k: string, r: string) => boolean; on: (k: string, r: string) => void }) => <div className="tw"><table className="t"><thead><tr><th />{roles.map(r => <th key={r} style={{ fontSize: 11 }}>{ROLE_NAME[r as keyof typeof ROLE_NAME]}</th>)}</tr></thead><tbody>{rows.map(([k, l]) => <tr key={k}><td><b>{l}</b></td>{roles.map(r => <td key={r} style={{ textAlign: 'center' }}><input type="checkbox" checked={has(k, r)} onChange={() => on(k, r)} disabled={r === 'super_admin' && (k === 'studio_admin')} /></td>)}</tr>)}</tbody></table></div>;
   const Sw = ({ label, on, set, tip }: { label: string; on: boolean; set: (v: boolean) => void; tip?: string }) => <label className="row" style={{ gap: 8 }} data-tip={tip}><input type="checkbox" checked={on} onChange={e => set(e.target.checked)} />{label}</label>;
-  const TABS: [string, string][] = [['framework', 'Framework & terms'], ['scoring', 'Scoring'], ['cycle', 'Cycle & work rules'], ['access', 'Access'], ['approvals', 'Approvals & notifications'], ['modules', 'Modules']];
-  return <Page title="Configuration" desc="Everything that shapes how planning and performance work: the framework, scoring, the cycle, who can do what, approvals, notifications and optional modules." help={<p>Changes apply straight away for everyone. Every change is in the audit log and can be undone there.</p>}>
+  const TABS: [string, string][] = [['show', 'Show & hide'], ['framework', 'Framework & terms'], ['scoring', 'Scoring'], ['cycle', 'Cycle & work rules'], ['access', 'Access'], ['approvals', 'Approvals & notifications'], ['modules', 'Modules']];
+  return <Page title="Configuration" desc="Everything that shapes how planning and performance work: what each group sees, the framework, scoring, the cycle, who can do what, approvals, notifications and optional modules." help={<p>Changes apply straight away for everyone. Every change is in the audit log and can be undone there.</p>}>
     <div className="tabs" role="tablist">{TABS.map(([k, l]) => <button key={k} role="tab" className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{l}</button>)}</div>
+    {tab === 'show' && <ShowHide />}
     {tab === 'framework' && <div className="card stack"><h2>Planning framework</h2>
       <div className="g3">{Object.entries(FRAMEWORKS).map(([k, F]) => <button key={k} className={'kind' + (f.type === k ? ' on' : '')} disabled={f.type === k} onClick={() => { if (yearStart && can('finalApprove')) put('framework', { type: k, labels: {} }); else put('framework_request', { type: k, by: user.id, at: new Date().toISOString(), status: 'Pending' }, 'Change requested — top management must approve; it takes effect at the start of the next fiscal year'); }}><b>{F.name}</b><small>{Object.values(F.labels).slice(0, 4).join(' → ')}</small></button>)}</div>
       {req.status === 'Pending' && <div className="banner warn">Requested change to <b>{FRAMEWORKS[req.type]?.name}</b> on {String(req.at).slice(0, 10)} — waiting for top management.{can('finalApprove') && <> <button className="btn sm pri" onClick={async () => { await put('framework_request', { ...req, status: 'Approved', approved_at: new Date().toISOString() }); if (yearStart) await put('framework', { type: req.type, labels: {} }); }}>Approve</button> <button className="btn sm" onClick={() => put('framework_request', { ...req, status: 'Rejected' })}>Reject</button></>}</div>}
@@ -187,7 +187,7 @@ export function Framework() {
         <label className="f">Current quarter<select value={cur.quarter} onChange={e => put('current', { ...cur, quarter: Number(e.target.value) })}>{[1, 2, 3, 4].map(q => <option key={q} value={q}>Q{q}</option>)}</select></label>
         <label className="f" data-tip="Weeks run Saturday to Friday. The cut-off is the deadline to update the week.">Weekly cut-off day<select value={cal.cutoffDay ?? 7} onChange={e => put('calendar', { ...cal, cutoffDay: Number(e.target.value) })}>{[[5, 'Thursday'], [6, 'Friday'], [7, 'Saturday (after the week)'], [8, 'Sunday'], [9, 'Monday']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
         <label className="f">Cut-off hour (0–23)<NumIn value={cal.cutoffHour ?? 14} onChange={v => v != null && v >= 0 && v <= 23 && put('calendar', { ...cal, cutoffHour: v })} /></label>
-        <label className="f">Month closes on day<NumIn value={cal.monthClose ?? 9} onChange={v => v != null && v >= 1 && v <= 28 && put('calendar', { ...cal, monthClose: v })} /></label></div>
+        <label className="f">Days to record results after a month ends<NumIn value={cal.monthClose ?? 9} onChange={v => v != null && v >= 1 && v <= 28 && put('calendar', { ...cal, monthClose: v })} /></label></div>
         <p className="note">Fiscal year starts 8 July; months start on the Ethiopian month; weeks run Saturday–Friday. Current cut-off: <b>{cutoffLabel()}</b>.</p></div>
       <div className="card stack"><h2>Work rules</h2><div className="g3">
         <label className="f">Who plans weekly activities<select value={wr.activities || 'both'} onChange={e => put('work_rules', { ...wr, activities: e.target.value })}><option value="members">Team members plan their own</option><option value="managers">Managers plan for their team</option><option value="both">Both</option></select></label>
@@ -198,10 +198,8 @@ export function Framework() {
         <label className="f">Profit tax rate for the income statement (%)<NumIn value={tax.rate} onChange={v => v != null && put('tax_rate', { ...tax, rate: v })} /></label></div></div></>}
     {tab === 'access' && <><div className="card"><h2>Windows</h2><p className="note">Everyone has the Work window. Everyone else gets a personal Insights pane (My insights and the Strategic plan — switch it off under Modules). Insights — full is the whole picture for leaders; Studio is where plans are built; Studio admin adds configuration, people, import, backup and audit.</p>
         <Mx rows={[['insights', 'Insights — full'], ['studio', 'Studio'], ['studio_admin', 'Studio admin']]} has={(k, r) => (w[k] || []).includes(r)} on={toggle} /></div>
-      <div className="card"><h2>Work pages</h2><p className="note">Turn a Work page off for a role to keep their window simpler. Today is always on.</p>
-        <Mx rows={Object.entries(WORK_PAGES)} has={(k, r) => !wp[k] || (wp[k] as string[]).includes(r)} on={toggleWork} /></div>
-      <div className="card"><h2>Studio pages</h2><p className="note">Leaders only see their own unit's data. Changes to an approved plan by anyone other than Group Strategy go through a change request.</p>
-        <Mx rows={Object.keys(STUDIO_ITEMS).map(k => [k, STUDIO_LABELS[k]] as [string, string])} has={(k, r) => (items[k] || []).includes(r)} on={toggleItem} /></div>
+      <div className="card"><h2>Pages and functions</h2><p className="note">To show or hide a page or a function for everyone, a role, a unit or a person, use the <button className="linkbtn" onClick={() => setTab('show')}>Show & hide</button> tab.</p></div>
+      <JoinSettings />
       <div className="card stack"><h2>Who enters financial actuals</h2><p className="note">By role, plus everyone in the organisations you pick (for example the Finance department's team members). They get Work → Record → Financial actuals.</p>
         <div className="row" style={{ flexWrap: 'wrap', gap: 12 }}>{roles.map(r => <Sw key={r} label={ROLE_NAME[r as keyof typeof ROLE_NAME]} on={aeRoles.includes(r)} set={v => put('actuals_entry', { ...ae, roles: v ? [...aeRoles, r] : aeRoles.filter(x => x !== r) })} />)}</div>
         <label className="f" style={{ maxWidth: 520 }}>Add an organisation<select value="" onChange={e => e.target.value && put('actuals_entry', { ...ae, org_unit_ids: Array.from(new Set([...(ae.org_unit_ids || []), e.target.value])) })}><option value="">Choose…</option>{db.org_units.filter(o => o.kind !== 'group').sort((a, b) => a.name.localeCompare(b.name)).map(o => <option key={o.id} value={o.id}>{o.name} · {byId(db.org_units, o.unit_id)?.name}</option>)}</select></label>

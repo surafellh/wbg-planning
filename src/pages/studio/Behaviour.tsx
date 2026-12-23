@@ -142,7 +142,7 @@ function AddRater({ db, exclude, onAdd }: { db: DB; exclude: string[]; onAdd: (p
 
 function ResultsTab({ B, round }: { B: B; round: Row }) {
   const { db, unit, toast } = useData(); const [busy, setBusy] = useState(false); const [view, setView] = useState<'results' | 'pending'>('results'); if (!db || !unit) return null;
-  const forms = formsOf(db); const rs = B.raters.filter(r => r.round_id === round.id); const p = { t: 'H' as const, n: round.half, full: true };
+  const forms = formsOf(db); const rs = B.raters.filter(r => r.round_id === round.id); const p = { t: 'H' as const, n: round.half };
   const people = rated(db, unit).filter(x => rs.some(r => r.position_id === x.id));
   const rows = people.map(x => { const res = B.results.find(r => r.round_id === round.id && r.position_id === x.id); const R = personResult(db, x, p).R; const b = res && res.total != null ? { total: Number(res.total), max: Number(res.max) || 30 } : null;
     return { x, res, fs: finalScore(db, R, b), sub: rs.filter(r => r.position_id === x.id && r.status === 'Submitted').length, all: rs.filter(r => r.position_id === x.id).length }; }).sort((a, b) => (b.fs.total ?? -1) - (a.fs.total ?? -1));
