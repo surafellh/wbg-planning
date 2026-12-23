@@ -542,3 +542,14 @@ body:has(.savebar) .help-fab{bottom:calc(84px + env(safe-area-inset-bottom,0px))
 .onode.nohead{border-style:dashed;border-top-style:solid;border-top-color:var(--bad)}.onode.nohead>span{color:var(--bad)}
 .onode:hover,.onode:focus-visible{border-color:var(--accent);box-shadow:var(--shadow2)}.onode.hit{outline:3px solid var(--accent);outline-offset:1px}.onode.over{outline:3px solid var(--good);outline-offset:2px}.onode.dragging{z-index:5;opacity:.85;cursor:grabbing;box-shadow:var(--shadow2)}
 .otog{position:absolute;right:5px;top:5px;min-width:20px;height:20px;padding:0 4px;border:1px solid var(--line2);border-radius:6px;background:var(--panel);color:var(--ink);font-size:11.5px;line-height:1;cursor:pointer}
+
+/* placing people */
+.place{display:grid;grid-template-columns:250px 1fr;gap:16px;align-items:start}
+.ptray{position:sticky;top:8px;background:var(--sunk);border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px}.ptray h4{margin:0}
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;align-items:start}
+.pcol{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px;min-height:88px}.pcol h4{margin:0 0 8px;font-size:13.5px}.pcol h4 small{display:block;font-weight:400;color:var(--muted);font-size:11px}.pcol.over{outline:3px solid var(--good);outline-offset:-1px}
+.plist{display:flex;flex-direction:column;gap:5px;max-height:300px;overflow:auto}
+.pchip{display:grid;grid-template-columns:18px minmax(0,1fr) 12px;gap:6px;align-items:center;background:var(--sunk);border:1px solid transparent;border-radius:8px;padding:5px 8px;cursor:grab}.pchip.on{border-color:var(--accent);background:var(--chip)}.pchip.wait{grid-template-columns:minmax(0,1fr) auto;background:var(--panel);border-color:var(--line2)}
+.pchip b{display:block;font-size:12.5px;line-height:1.25}.pchip small{display:block;font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pname{all:unset;cursor:pointer;min-width:0}.pname:focus-visible{outline:2px solid var(--accent);border-radius:4px}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--line2)}.dot.good{background:var(--good)}.dot.warn{background:var(--accent)}
+@media(max-width:800px){.place{grid-template-columns:1fr}.ptray{position:static}}

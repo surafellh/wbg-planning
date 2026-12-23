@@ -2,15 +2,15 @@
    Two charts of the same people: Departments (what sits under what, who heads it) and Reporting lines (who reports to whom).
    Drag a box onto another to move it; click a box to open and edit it. */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as PE } from 'react';
-import { useData, useSave, byId, managerOf, isVacant, ROLE_NAME, useWindows, type DB, type Row } from '../lib/data';
+import { useData, useSave, byId, managerOf, isVacant, ROLE_NAME, rolesFor, scopeOf, useWindows, type DB, type Row } from '../lib/data';
 import { sb } from '../lib/supabase';
 import { Drawer, Modal, Pill, Seg, Empty } from '../lib/ui';
-import { curMonth, personResult, currentPeriod, orgScore, pct } from '../lib/calc';
+import { personResult, currentPeriod, orgScore, pct } from '../lib/calc';
+import { PlacePeople } from './PlacePeople';
 import { DeptModal, MergeModal, MovePerson, needsUpdate, saveDept } from './Departments';
 
 const LEADS = ['unit_head', 'dept_head', 'div_head', 'planning_head', 'finance'];
 const GROUP = ['super_admin', 'group_strategy', 'executive'];
-const LEVEL: Record<string, string> = { unit_head: 'unit', planning_head: 'department', finance: 'department', dept_head: 'department', div_head: 'division', employee: 'employee' };
 const HEAD_ROLE: Record<string, string> = { unit: 'unit_head', department: 'dept_head', division: 'div_head' };
 const KIND: Record<string, string> = { group: 'Group', unit: 'Unit', department: 'Department', division: 'Division' };
 const T = ['org_units', 'positions'];
@@ -22,8 +22,9 @@ export function headOf(db: DB, o: Row): Row | undefined {
   return pick(true) || (o.kind === 'unit' ? here.find(p => p.role === 'executive' && !isVacant(p)) || here.find(p => p.role === 'group_strategy' && !isVacant(p)) : undefined) || pick(false);
 }
 /** Where a person stands with getting in. */
+export const savePerson = (d: Row) => sb.rpc('save_person', { p_id: d.id || null, p_org: d.org_unit_id, p_name: d.holder_name || '', p_title: d.title_raw ?? d.title ?? '', p_role: d.role, p_email: d.email || null, p_boss: d.reports_to_position_id || null });
 export const signIn = (p: Row): { t: string; tone: string; tip: string } => p.user_id ? { t: 'In the app', tone: 'good', tip: 'Has signed in and is linked to this seat' }
-  : p.email ? { t: 'Can sign in', tone: 'warn', tip: `Email set. They get this seat the first time they sign in with ${p.email}` } : { t: 'No email', tone: 'none', tip: 'Add their work email, or let them join and pick this department themselves' };
+  : p.email ? { t: 'Can sign in', tone: 'warn', tip: `Email set. They get this seat the first time they sign in with ${p.email}` } : { t: 'No email', tone: 'none', tip: 'Add their work email, or place them when they open Planning from the tracker' };
 
 type Node = { id: string; parent: string | null; kind: 'org' | 'person'; row: Row; title: string; sub: string; line: string; tone?: string; count: number };
 const W = 216, H = 84, GX = 20, GY = 46;
@@ -74,9 +75,9 @@ function Chart({ nodes, onOpen, onDrop, mayDrop, fresh }: { nodes: Node[]; onOpe
   </div>;
 }
 
-export function Structure({ unit }: { unit: string }) {
-  const { db, me, role } = useData(); const Win = useWindows(); const admin = Win.studioAdmin; const save = useSave();
-  const [view, setView] = useState<'orgs' | 'people'>('orgs'); const [wide, setWide] = useState(false); const [open, setOpen] = useState<{ org?: string; pos?: string } | null>(null); const [dept, setDept] = useState<Row | null>(null); const [mg, setMg] = useState<{ o: Row; del: boolean } | null>(null);
+export function Structure({ unit, start }: { unit: string; start?: 'place' }) {
+  const { db, me, role } = useData(); const Win = useWindows(); const admin = Win.studioAdmin; const group = Win.structure === 'group'; const mayEdit = Win.structure !== 'none' && (group || me?.unit_id === unit); const save = useSave();
+  const [view, setView] = useState<'orgs' | 'people' | 'place'>(start || 'orgs'); const [wide, setWide] = useState(false); const [open, setOpen] = useState<{ org?: string; pos?: string } | null>(null); const [dept, setDept] = useState<Row | null>(null); const [mg, setMg] = useState<{ o: Row; del: boolean } | null>(null);
   const [drop, setDrop] = useState<{ n: Node; to: Node } | null>(null); const [ed, setEd] = useState<Row | null>(null); const [mv, setMv] = useState<{ p: Row; mode: 'transfer' | 'leave' } | null>(null);
   const nodes = useMemo<Node[]>(() => { if (!db) return [];
     if (view === 'orgs') { const list = db.org_units.filter(o => o.active !== false && (wide ? o.kind === 'group' || (o.kind === 'unit' && o.pilot) : o.id === unit || o.unit_id === unit)).sort((a, b) => (a.sort || 0) - (b.sort || 0) || a.name.localeCompare(b.name));
@@ -86,28 +87,28 @@ export function Structure({ unit }: { unit: string }) {
     return list.sort((a, b) => rank.indexOf(a.role) - rank.indexOf(b.role) || a.holder_name.localeCompare(b.holder_name)).map(p => { const m = managerOf(db, p); return { id: p.id, parent: m && ids.has(m.id) ? m.id : null, kind: 'person', row: { ...p, kind: 'person' }, title: p.holder_name, sub: p.title, line: `${byId(db.org_units, p.org_unit_id)?.name || ''}`, tone: LEADS.includes(p.role) ? 'lead' : '', count: 0 }; });
   }, [db, unit, view, wide]);
   if (!db || !me) return null; const off = needsUpdate(db); const u = byId(db.org_units, unit); if (!u) return null;
-  const mayOrg = admin || ((role === 'unit_head' || role === 'planning_head') && !off);
+  const mayOrg = admin || (mayEdit && !off);
   const inside = (id: string, root: string) => { let o = byId(db.org_units, id), n = 0; while (o && n++ < 9) { if (o.id === root) return true; o = byId(db.org_units, o.parent_id); } return false; };
   const bossOf = (id: string, target: string) => { let p = byId(db.positions, id), n = 0; while (p && n++ < 12) { if (p.id === target) return true; p = managerOf(db, p); } return false; };
-  const mayDrop = (n: Node, to: Node) => n.id !== to.id && n.parent !== to.id && (n.kind === 'org' ? mayOrg && n.row.kind !== 'group' && (n.row.kind === 'unit' ? wide && admin && to.row.kind !== 'department' : !wide) && !inside(to.id, n.id) : (admin || role === 'unit_head' || role === 'planning_head') && !bossOf(to.id, n.id));
+  const mayDrop = (n: Node, to: Node) => n.id !== to.id && n.parent !== to.id && (n.kind === 'org' ? mayOrg && n.row.kind !== 'group' && (n.row.kind === 'unit' ? wide && admin && to.row.kind !== 'department' : !wide) && !inside(to.id, n.id) : mayEdit && !bossOf(to.id, n.id));
   const org = open?.org ? byId(db.org_units, open.org) : null; const pos = open?.pos ? byId(db.positions, open.pos) : null;
   const seats = db.positions.filter(p => p.unit_id === unit && p.holder_name); const got = seats.filter(p => p.user_id).length, can = seats.filter(p => !p.user_id && p.email).length;
   const newPerson = (o: Row): Row => ({ org_unit_id: o.id, unit_id: o.unit_id || o.id, role: 'employee', title: '', holder_name: '', email: '', reports_to_position_id: null });
   return <div>
-    <div className="row" style={{ margin: '10px 0', flexWrap: 'wrap' }}><Seg value={wide ? 'group' : view} options={[['orgs', 'Departments'], ['people', 'Reporting lines'], ...(admin ? [['group', 'Whole Group'] as [string, string]] : [])] as [string, string][]} onChange={v => { setWide(v === 'group'); setView(v === 'people' ? 'people' : 'orgs'); }} />
+    <div className="row" style={{ margin: '10px 0', flexWrap: 'wrap' }}><Seg value={wide ? 'group' : view} options={[['orgs', 'Departments'], ...(mayEdit ? [['place', 'Place people'] as [string, string]] : []), ['people', 'Reporting lines'], ...(group ? [['group', 'Whole Group'] as [string, string]] : [])] as [string, string][]} onChange={v => { setWide(v === 'group'); setView(v === 'people' || v === 'place' ? v : 'orgs'); }} />
       <span className="sp" />
       {!wide && <span className="mini">{seats.length} people · {got} in the app · {can} can sign in · {seats.length - got - can} without email</span>}
       {mayOrg && !wide && view === 'orgs' && <button className="btn pri" onClick={() => setDept({ kind: 'department', parent_id: unit, unit_id: unit, name: '' })}>+ Department</button>}
-      {admin && !wide && <button className="btn" onClick={() => setEd(newPerson(u))}>+ Person</button>}</div>
-    <p className="note" style={{ margin: '0 0 8px' }}>{view === 'people' ? 'Who reports to whom. Drag a person onto their new manager.' : wide ? 'Every unit. Drag a unit under the office it reports to.' : 'What sits under what. Drag a box onto another to move it; click a box to edit it, see its people or add someone.'}</p>
-    {!nodes.length ? <Empty>Nobody here yet.</Empty> : <Chart key={view + wide + unit} fresh={view + wide + unit} nodes={nodes} mayDrop={mayDrop} onDrop={(n, to) => setDrop({ n, to })} onOpen={n => setOpen(n.kind === 'org' ? { org: n.id } : { pos: n.id })} />}
+      {mayEdit && !wide && <button className="btn" onClick={() => setEd(newPerson(u))}>+ Person</button>}</div>
+    {view !== 'place' && <p className="note" style={{ margin: '0 0 8px' }}>{view === 'people' ? 'Who reports to whom. Drag a person onto their new manager.' : wide ? 'Every unit. Drag a unit under the office it reports to.' : 'What sits under what. Drag a box onto another to move it; click a box to edit it, see its people or add someone.'}</p>}
+    {view === 'place' ? <PlacePeople key={unit} unit={unit} onPerson={id => setOpen({ pos: id })} /> : !nodes.length ? <Empty>Nobody here yet.</Empty> : <Chart key={view + wide + unit} fresh={view + wide + unit} nodes={nodes} mayDrop={mayDrop} onDrop={(n, to) => setDrop({ n, to })} onOpen={n => setOpen(n.kind === 'org' ? { org: n.id } : { pos: n.id })} />}
 
     {drop && <Modal title="Move?" onClose={() => setDrop(null)}><p>{drop.n.kind === 'org' ? <><b>{drop.n.title}</b> will sit under <b>{drop.to.title}</b>{drop.n.row.kind !== 'unit' && (byId(db.org_units, drop.to.id)?.kind === 'unit' ? '' : ', as a division')}. Its people, objectives and results move with it.</> : <><b>{drop.n.title}</b> will report to <b>{drop.to.title}</b>. Their department stays {drop.n.line}; approvals go to the new manager.</>}</p>
       <div className="row end"><button className="btn" onClick={() => setDrop(null)}>Cancel</button><button className="btn pri" onClick={async () => { const { n, to } = drop; const ok = n.kind === 'person' ? await save(() => sb.rpc('set_reports_to', { pid: n.id, boss: to.id }), ['positions'], 'Reporting line changed')
         : n.row.kind === 'unit' ? await save(() => sb.from('org_units').update({ parent_id: to.id }).eq('id', n.id), ['org_units'], 'Moved')
         : await saveDept(save, db, admin, { ...n.row, parent_id: to.id, kind: to.row.kind === 'unit' ? 'department' : 'division' }, 'Moved'); if (ok) setDrop(null); }}>Move</button></div></Modal>}
 
-    {org && <OrgPanel o={org} mayOrg={mayOrg && org.kind !== 'group'} admin={admin} off={off} onClose={() => setOpen(null)} onEdit={() => setDept({ ...org })} onAdd={() => setDept({ kind: org.kind === 'unit' ? 'department' : 'division', parent_id: org.id, unit_id: org.unit_id || org.id, name: '' })} onMerge={del => setMg({ o: org, del })} onPerson={id => setOpen({ pos: id })} onNew={() => setEd(newPerson(org))} />}
+    {org && <OrgPanel o={org} mayOrg={mayOrg && org.kind !== 'group'} mayEdit={mayEdit || group} admin={admin} off={off} onClose={() => setOpen(null)} onEdit={() => setDept({ ...org })} onAdd={() => setDept({ kind: org.kind === 'unit' ? 'department' : 'division', parent_id: org.id, unit_id: org.unit_id || org.id, name: '' })} onMerge={del => setMg({ o: org, del })} onPerson={id => setOpen({ pos: id })} onNew={() => setEd(newPerson(org))} />}
     {pos && <PersonPanel p={pos} admin={admin} onClose={() => setOpen(null)} onOrg={() => setOpen({ org: pos.org_unit_id })} onEdit={() => setEd({ ...pos, title: pos.title_raw ?? pos.title })} onMove={mode => setMv({ p: pos, mode })} />}
     {dept && <DeptModal ed={dept} setEd={setDept} unit={dept.unit_id || unit} admin={admin} />}
     {mg && <MergeModal mg={mg} unit={mg.o.unit_id} onClose={ok => { setMg(null); if (ok) setOpen(null); }} />}
@@ -116,54 +117,53 @@ export function Structure({ unit }: { unit: string }) {
   </div>;
 }
 
-function OrgPanel({ o, mayOrg, admin, off, onClose, onEdit, onAdd, onMerge, onPerson, onNew }: { o: Row; mayOrg: boolean; admin: boolean; off: boolean; onClose: () => void; onEdit: () => void; onAdd: () => void; onMerge: (del: boolean) => void; onPerson: (id: string) => void; onNew: () => void }) {
+function OrgPanel({ o, mayOrg, mayEdit, admin, off, onClose, onEdit, onAdd, onMerge, onPerson, onNew }: { o: Row; mayOrg: boolean; mayEdit: boolean; admin: boolean; off: boolean; onClose: () => void; onEdit: () => void; onAdd: () => void; onMerge: (del: boolean) => void; onPerson: (id: string) => void; onNew: () => void }) {
   const { db } = useData(); const save = useSave(); const [pick, setPick] = useState(''); const [hq, setHq] = useState(false); if (!db) return null;
   const h = headOf(db, o); const rank = [...GROUP, ...LEADS, 'employee']; const ppl = db.positions.filter(p => p.org_unit_id === o.id && p.holder_name).sort((a, b) => (a.id === h?.id ? -1 : b.id === h?.id ? 1 : 0) || rank.indexOf(a.role) - rank.indexOf(b.role) || a.holder_name.localeCompare(b.holder_name)); const kids = db.org_units.filter(x => x.parent_id === o.id && x.active !== false);
   const cand = db.positions.filter(p => p.unit_id === (o.unit_id || o.id) && p.holder_name && p.id !== h?.id && !GROUP.includes(p.role) && p.role !== 'unit_head').sort((a, b) => (a.org_unit_id === o.id ? 0 : 1) - (b.org_unit_id === o.id ? 0 : 1) || a.holder_name.localeCompare(b.holder_name));
   const setHead = async () => { const p = byId(db.positions, pick); if (!p) return; const r = HEAD_ROLE[o.kind];
     // an empty head seat owns the department's objectives, so the person goes into it; otherwise they get the head role where they are
     const ok = h && isVacant(h) ? await save(() => sb.rpc('merge_position', { from_pos: p.id, into_pos: h.id }), ['positions', 'objectives', 'key_results', 'activity_plan_lines'], `${p.holder_name} now heads ${o.name}`)
-      : await save(async () => { if (h) { const x = await sb.from('positions').update({ role: 'employee', level: 'employee' }).eq('id', h.id); if (x.error) return x; } return sb.from('positions').update({ role: r, level: LEVEL[r], org_unit_id: o.id }).eq('id', p.id); }, ['positions'], `${p.holder_name} now heads ${o.name}`);
+      : await save(async () => { if (h) { const x = await savePerson({ ...h, role: 'employee' }); if (x.error) return x; } return savePerson({ ...p, role: r, org_unit_id: o.id }); }, ['positions'], `${p.holder_name} now heads ${o.name}`);
     if (ok) { setHq(false); setPick(''); } };
   const sc = orgScore(db, o.id, currentPeriod('Q'));
   return <Drawer title={o.name} onClose={onClose}>
     <p className="note">{KIND[o.kind]}{o.kind !== 'group' && o.kind !== 'unit' ? ` under ${byId(db.org_units, o.parent_id)?.name}` : ''} · {ppl.length} {ppl.length === 1 ? 'person' : 'people'}{kids.length ? ` · ${kids.length} below it` : ''}{sc != null ? ` · ${pct(sc)} this quarter` : ''}</p>
     {mayOrg && <div className="row" style={{ flexWrap: 'wrap' }}><button className="btn sm" disabled={o.kind === 'unit' && !admin} onClick={onEdit}>{o.kind === 'unit' ? 'Rename' : 'Rename or move'}</button><button className="btn sm" onClick={onAdd}>+ {o.kind === 'unit' ? 'Department' : 'Division'} under it</button>{o.kind !== 'unit' && <><button className="btn sm" disabled={off} onClick={() => onMerge(false)}>Merge into…</button><button className="btn sm" disabled={off} style={{ color: 'var(--bad)' }} onClick={() => onMerge(true)}>Delete</button></>}</div>}
     {mayOrg && off && o.kind !== 'unit' && <p className="note">Merge and delete open once the database update is applied.</p>}
-    {o.kind !== 'group' && <div><h4>Head</h4><div className="row"><span style={{ flex: 1 }}>{h?.holder_name ? <><b>{h.holder_name}</b><div className="mini">{h.title}</div></> : <span className="note">Nobody yet. Work and approvals go to the next head above.</span>}</span>{admin && <button className="btn sm" onClick={() => setHq(!hq)}>{h?.holder_name ? 'Change head' : 'Choose head'}</button>}</div>
+    {o.kind !== 'group' && <div><h4>Head</h4><div className="row"><span style={{ flex: 1 }}>{h?.holder_name ? <><b>{h.holder_name}</b><div className="mini">{h.title}</div></> : <span className="note">Nobody yet. Work and approvals go to the next head above.</span>}</span>{mayEdit && <button className="btn sm" onClick={() => setHq(!hq)}>{h?.holder_name ? 'Change head' : 'Choose head'}</button>}</div>
       {hq && <div className="card stack" style={{ marginTop: 8 }}><label className="f">Who heads {o.name}<select value={pick} onChange={e => setPick(e.target.value)}><option value="">Choose…</option>{cand.map(p => <option key={p.id} value={p.id}>{p.holder_name} · {byId(db.org_units, p.org_unit_id)?.name}</option>)}</select></label>
         <p className="note">{h?.holder_name ? `${h.holder_name} becomes a team member of ${o.name}. If they left or moved during the year, open their name and use Left or replaced, or Transfer, so results stay with the right months.` : 'They take over the department’s own objectives.'} Not in the list? Add them with + Person first.</p><div className="row end"><button className="btn sm pri" disabled={!pick} onClick={setHead}>Save</button></div></div>}</div>}
-    <div><div className="row"><h4 style={{ flex: 1 }}>People</h4>{admin && o.kind !== 'group' && <button className="btn sm" onClick={onNew}>+ Person</button>}</div>{ppl.length ? ppl.map(p => { const s = signIn(p); return <div key={p.id} className="lg row click" role="button" tabIndex={0} onClick={() => onPerson(p.id)} onKeyDown={e => { if (e.key === 'Enter') onPerson(p.id); }}><span style={{ flex: 1 }}>{p.holder_name}<div className="mini">{p.title}{p.role !== 'employee' ? ` · ${ROLE_NAME[p.role as keyof typeof ROLE_NAME]}` : ''}</div></span><span data-tip={s.tip}><Pill tone={s.tone}>{s.t}</Pill></span></div>; }) : <p className="note">Nobody directly in {o.name}.</p>}</div>
+    <div><div className="row"><h4 style={{ flex: 1 }}>People</h4>{mayEdit && o.kind !== 'group' && <button className="btn sm" onClick={onNew}>+ Person</button>}</div>{ppl.length ? ppl.map(p => { const s = signIn(p); return <div key={p.id} className="lg row click" role="button" tabIndex={0} onClick={() => onPerson(p.id)} onKeyDown={e => { if (e.key === 'Enter') onPerson(p.id); }}><span style={{ flex: 1 }}>{p.holder_name}<div className="mini">{p.title}{p.role !== 'employee' ? ` · ${ROLE_NAME[p.role as keyof typeof ROLE_NAME]}` : ''}</div></span><span data-tip={s.tip}><Pill tone={s.tone}>{s.t}</Pill></span></div>; }) : <p className="note">Nobody directly in {o.name}.</p>}</div>
     {kids.length > 0 && <div><h4>Below it</h4>{kids.map(k => <div key={k.id} className="lg row"><span style={{ flex: 1 }}>{k.name}<div className="mini">{headOf(db, k)?.holder_name || 'No head'}</div></span></div>)}</div>}
   </Drawer>;
 }
 
 function PersonPanel({ p, admin, onClose, onOrg, onEdit, onMove }: { p: Row; admin: boolean; onClose: () => void; onOrg: () => void; onEdit: () => void; onMove: (m: 'transfer' | 'leave') => void }) {
-  const { db, me, role } = useData(); if (!db) return null; const s = signIn(p); const m = managerOf(db, p); const r = personResult(db, p, currentPeriod('Q')); const team = db.positions.filter(x => x.holder_name && managerOf(db, x)?.id === p.id);
-  const lead = admin || (role !== 'employee' && p.user_id !== me?.user_id && !GROUP.includes(p.role)); const Line = ({ l, v }: { l: string; v: React.ReactNode }) => <div className="lg row"><span className="note" style={{ width: 120 }}>{l}</span><span style={{ flex: 1 }}>{v}</span></div>;
+  const { db, me, role } = useData(); const Win = useWindows(); const save = useSave(); if (!db) return null; const edit = rolesFor(role, Win.structure).includes(p.role) && (Win.structure === 'group' || p.unit_id === me?.unit_id) && (admin || p.user_id !== me?.user_id); const auto = scopeOf(db, { ...p, structure_scope: null }); const SC = { none: 'nothing', unit: 'their own unit', group: 'every unit' }; const s = signIn(p); const m = managerOf(db, p); const r = personResult(db, p, currentPeriod('Q')); const team = db.positions.filter(x => x.holder_name && managerOf(db, x)?.id === p.id);
+  const lead = edit || (role !== 'employee' && p.user_id !== me?.user_id && !GROUP.includes(p.role)); const Line = ({ l, v }: { l: string; v: React.ReactNode }) => <div className="lg row"><span className="note" style={{ width: 120 }}>{l}</span><span style={{ flex: 1 }}>{v}</span></div>;
   return <Drawer title={p.holder_name || p.title} onClose={onClose}>
     <div><Line l="Job title" v={p.title} /><Line l="Department" v={<button className="linkbtn" onClick={onOrg}>{byId(db.org_units, p.org_unit_id)?.name}</button>} /><Line l="Role in the app" v={ROLE_NAME[p.role as keyof typeof ROLE_NAME]} /><Line l="Reports to" v={m ? `${m.holder_name}${p.reports_to_position_id ? '' : ' (nearest head above)'}` : '—'} /><Line l="Access" v={<><Pill tone={s.tone}>{s.t}</Pill> <span className="mini">{s.tip}</span></>} /><Line l="This quarter" v={pct(r.R)} /></div>
-    <div className="row" style={{ flexWrap: 'wrap' }}>{admin && <button className="btn sm pri" onClick={onEdit}>Edit</button>}{lead && <button className="btn sm" onClick={() => onMove('transfer')}>Transfer to another department</button>}{lead && !GROUP.includes(p.role) && <button className="btn sm" onClick={() => onMove('leave')}>Left or replaced</button>}</div>
+    <div className="row" style={{ flexWrap: 'wrap' }}>{edit && <button className="btn sm pri" onClick={onEdit}>Edit</button>}{lead && <button className="btn sm" onClick={() => onMove('transfer')}>Transfer to another department</button>}{lead && !GROUP.includes(p.role) && <button className="btn sm" onClick={() => onMove('leave')}>Left or replaced</button>}</div>
+    {admin && !GROUP.includes(p.role) && <label className="f">May edit the structure, people and titles of<select value={p.structure_scope || ''} onChange={e => save(() => sb.from('positions').update({ structure_scope: e.target.value || null }).eq('id', p.id), ['positions'], 'Saved')}><option value="">Automatic: {SC[auto]}</option><option value="none">Nothing</option><option value="unit">Their own unit</option><option value="group">Every unit</option></select></label>}
     {team.length > 0 && <div><h4>Reports to {String(p.holder_name).split(' ')[0]} · {team.length}</h4>{team.slice(0, 60).map(x => <div key={x.id} className="lg">{x.holder_name}<div className="mini">{x.title}</div></div>)}</div>}
   </Drawer>;
 }
 
 /** Add or edit one person: who, where, what they do, who they report to and how they get in. */
 function PersonModal({ ed, setEd }: { ed: Row; setEd: (r: Row | null) => void }) {
-  const { db } = useData(); const save = useSave(); const [warn, setWarn] = useState(''); if (!db) return null;
-  const units = db.org_units.filter(o => o.kind === 'unit' && o.active !== false); const uid = ed.unit_id; const orgs = db.org_units.filter(o => (o.unit_id === uid || o.id === uid) && o.active !== false); const old = ed.id ? byId(db.positions, ed.id) : null; const moved = !!old && old.org_unit_id !== ed.org_unit_id;
+  const { db, role, me } = useData(); const Win = useWindows(); const save = useSave(); const [warn, setWarn] = useState(''); if (!db) return null;
+  const units = db.org_units.filter(o => o.kind === 'unit' && o.active !== false && (Win.structure === 'group' || o.id === me?.unit_id)); const locked = !!ed.id && !!byId(db.positions, ed.id)?.user_id && !Win.studioAdmin; const uid = ed.unit_id; const orgs = db.org_units.filter(o => (o.unit_id === uid || o.id === uid) && o.active !== false); const old = ed.id ? byId(db.positions, ed.id) : null; const moved = !!old && old.org_unit_id !== ed.org_unit_id;
   const bosses = db.positions.filter(p => p.holder_name && p.id !== ed.id && (p.unit_id === uid || GROUP.includes(p.role))).sort((a, b) => a.holder_name.localeCompare(b.holder_name)); const em = String(ed.email || '').trim().toLowerCase(); const dup = em && (db.positions_all || db.positions).find(p => p.id !== ed.id && p.status !== 'Archived' && String(p.email || '').toLowerCase() === em);
   const go = async () => { if (em && !/^\S+@\S+\.\S+$/.test(em)) return setWarn('That email does not look right.'); if (dup) return setWarn(`${dup.holder_name || dup.title} already has that email. Open their name and move them instead.`);
-    const row: Row = { holder_name: ed.holder_name.trim(), title: String(ed.title || '').trim() || `Team member · ${byId(db.org_units, ed.org_unit_id)?.name}`, org_unit_id: ed.org_unit_id, unit_id: uid, role: ed.role, level: LEVEL[ed.role] || old?.level || 'group', email: em || null, status: 'Filled', reports_to_position_id: ed.reports_to_position_id || null };
-    if (!ed.id && !needsUpdate(db)) { row.from_month = curMonth(); row.from_fy = '2026/27'; }
-    if (await save(() => ed.id ? sb.from('positions').update(row).eq('id', ed.id) : sb.from('positions').insert(row), ['positions'], ed.id ? 'Saved' : em ? 'Added. They get in when they sign in with that email' : 'Added')) setEd(null); };
+    if (await save(() => savePerson({ ...ed, title_raw: undefined, email: em || null }), ['positions'], ed.id ? 'Saved' : em ? 'Added. They get in when they open Planning from the tracker with that email' : 'Added')) setEd(null); };
   return <Modal title={ed.id ? `Edit ${old?.holder_name || 'person'}` : 'Add a person'} onClose={() => setEd(null)}>
     <div className="g2"><label className="f">Full name<input type="text" autoFocus value={ed.holder_name || ''} onChange={e => setEd({ ...ed, holder_name: e.target.value })} /></label><label className="f">Job title<input type="text" value={ed.title || ''} placeholder="e.g. Operations head" onChange={e => setEd({ ...ed, title: e.target.value })} /></label></div>
-    <div className="g2"><label className="f">Unit<select value={uid} disabled={!!ed.id} onChange={e => setEd({ ...ed, unit_id: e.target.value, org_unit_id: e.target.value, reports_to_position_id: null })}>{units.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
+    <div className="g2"><label className="f">Unit<select value={uid} onChange={e => setEd({ ...ed, unit_id: e.target.value, org_unit_id: e.target.value, reports_to_position_id: null })}>{units.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
       <label className="f">Department<select value={ed.org_unit_id} onChange={e => setEd({ ...ed, org_unit_id: e.target.value })}>{orgs.map(o => <option key={o.id} value={o.id}>{o.id === uid ? `${o.name} (directly under the unit)` : o.name}</option>)}</select></label></div>
-    <div className="g2"><label className="f">Role in the app<select value={ed.role} onChange={e => setEd({ ...ed, role: e.target.value })}>{['employee', 'div_head', 'dept_head', 'planning_head', 'finance', 'unit_head', ...(GROUP.includes(ed.role) ? [ed.role] : [])].map(r => <option key={r} value={r}>{ROLE_NAME[r as keyof typeof ROLE_NAME]}</option>)}</select></label>
+    <div className="g2"><label className="f">Role in the app<select value={ed.role} onChange={e => setEd({ ...ed, role: e.target.value })}>{rolesFor('', Win.structure).concat(GROUP.includes(ed.role) ? [ed.role] : []).map(r => <option key={r} value={r}>{ROLE_NAME[r as keyof typeof ROLE_NAME]}</option>)}</select></label>
       <label className="f">Reports to<select value={ed.reports_to_position_id || ''} onChange={e => setEd({ ...ed, reports_to_position_id: e.target.value || null })}><option value="">Automatic: the nearest head above</option>{bosses.map(p => <option key={p.id} value={p.id}>{p.holder_name} · {p.title}</option>)}</select></label></div>
-    <label className="f">Work email<input type="email" value={ed.email || ''} placeholder="They get this seat the first time they sign in with it" onChange={e => { setWarn(''); setEd({ ...ed, email: e.target.value }); }} /></label>
+    <label className="f">Work email<input type="email" disabled={locked} value={ed.email || ''} placeholder="They get this seat the first time they sign in with it" onChange={e => { setWarn(''); setEd({ ...ed, email: e.target.value }); }} /></label>
     {ed.role !== 'employee' && ed.org_unit_id === uid && ed.role !== 'unit_head' && <p className="banner warn">A {ROLE_NAME[ed.role as keyof typeof ROLE_NAME].toLowerCase()} normally sits in a department. Placed directly under the unit, nobody is shown under them.</p>}
     {moved && <p className="banner">This corrects a department that was recorded wrongly: the whole year moves with them. If they changed department during the year, use Transfer instead.</p>}
     {warn && <p className="banner warn">{warn}</p>}

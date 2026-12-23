@@ -1,12 +1,12 @@
-import { useMemo, useState } from 'react';
-import { useData, useSave, byId, managerOf, ROLE_NAME, useWindows, type Row } from '../lib/data';
+import { useEffect, useMemo, useState } from 'react';
+import { useData, useSave, byId, managerOf, rolesFor, ROLE_NAME, useWindows, type Row } from '../lib/data';
 import { subtreeIds } from '../lib/calc';
 import { sb } from '../lib/supabase';
 import { Page, Modal, Empty, Seg, UnitPicker } from '../lib/ui';
 import { useSearchParams } from 'react-router-dom';
 import { Departments, MovePerson } from './Departments';
 import { Structure } from './OrgDesign';
-import { ClaimsPanel } from './Claim';
+import { waiting } from './PlacePeople';
 
 /** Which roles a leader may move (mirrors the database rule in set_position_org). */
 const MOVABLE: Record<string, string[]> = {
@@ -18,8 +18,11 @@ const MOVABLE: Record<string, string[]> = {
 
 /** Team & departments: a leader sees the people in their department (or unit) and can change which department each one sits in. */
 export default function Team() {
-  const { db, me, role, unit } = useData(); const W = useWindows(); const save = useSave(); const admin = W.studioAdmin;
+  const { db, me, role, unit: unitSel, units, setUnit, can: cap } = useData(); const W = useWindows(); const save = useSave(); const admin = W.structure === 'group'; const [own, setOwn] = useState('');
+  // Group HR edits every unit without being a Group role elsewhere in the app, so this page has its own unit list for them
+  const unit = cap('seeGroup') ? unitSel : admin ? own || me?.unit_id || null : me?.unit_id || null;
   const [sp, setSp] = useSearchParams(); const [mv, setMv] = useState<{ p: Row; mode: 'transfer' | 'leave' } | null>(null); const [q, setQ] = useState(''); const [ed, setEd] = useState<Row | null>(null); const [to, setTo] = useState(''); const [rep, setRep] = useState<Row | null>(null); const [boss, setBoss] = useState('');
+  useEffect(() => { const u = sp.get('unit'); if (u && admin) { if (cap('seeGroup')) setUnit(u); else setOwn(u); } }, [sp.get('unit'), admin]);
   const scope = useMemo(() => {
     if (!db || !me) return new Set<string>();
     if (admin) return new Set(db.org_units.filter(o => o.unit_id === unit || o.id === unit).map(o => o.id));
@@ -30,14 +33,14 @@ export default function Team() {
   const rows = db.positions.filter(p => scope.has(p.org_unit_id) && p.id !== me.id && (!q || [p.holder_name, p.title].some(x => (x || '').toLowerCase().includes(q.toLowerCase()))))
     .sort((a, b) => (byId(db.org_units, a.org_unit_id)?.name || '').localeCompare(byId(db.org_units, b.org_unit_id)?.name || '') || (a.holder_name || '~').localeCompare(b.holder_name || '~'));
   const orgs = db.org_units.filter(o => scope.has(o.id)).sort((a, b) => a.name.localeCompare(b.name));
-  const orgAdmin = admin || role === 'unit_head' || role === 'planning_head'; const tab = orgAdmin ? (sp.get('tab') === 'departments' ? 'list' : sp.get('tab')) || 'structure' : 'people'; const nClaims = db.position_claims.filter(c => c.status === 'Pending' && c.user_id !== me.user_id).length;
-  const can = (p: Row) => admin || ((MOVABLE[role] || []).includes(p.role) && p.user_id !== me.user_id);
-  const mayGrant = (p: Row) => (admin || role === 'unit_head' || role === 'planning_head') && p.id !== me.id && p.holder_name && !p.okr_excluded && p.status !== 'Archived';
-  return <Page title="Structure & people" desc="Design the organisation, place people in it and let them in." help={<><p><b>To bring someone in:</b> open their department in the diagram, press + Person, and write their name, title, role and work email. They get the seat the first time they sign in. If you do not have the email, they can join by themselves and choose the department; leaders then wait under Joining.</p><p><b>Transfer</b> when someone moves during the year: what they did before the move stays theirs and stays with the old department. <b>Left or replaced</b> when someone goes: their results stay with the department and the next person starts clean. <b>Fix a wrong department</b> only when it was recorded wrongly from the start.</p><p><b>Departments</b> can be added, renamed, moved, merged or removed; people, plans and results always move along.</p><p>You can do this inside your own {role === 'unit_head' || role === 'planning_head' ? 'unit' : 'department'}. Role, email and sign-in stay as they are; those are set by Corporate Planning (People &amp; access).</p><p>People at your own level or above cannot be moved from here, and neither can you move yourself.</p></>}>
- {orgAdmin && <div className="cmdbar">{admin && <UnitPicker />}<Seg value={tab} options={[['structure', 'Structure'], ['list', 'Department list'], ['people', 'People'], ['joining', `Joining${nClaims ? ` (${nClaims})` : ''}`]]} onChange={v => setSp(v === 'structure' ? {} : { tab: v }, { replace: true })} /></div>}
-    {tab === 'structure' && <Structure unit={admin ? unit! : me.unit_id} />}
-    {tab === 'list' && <Departments unit={admin ? unit! : me.unit_id} admin={admin} />}
-    {tab === 'joining' && <ClaimsPanel always />}
+  const orgAdmin = W.structure !== 'none'; const tab = orgAdmin ? (sp.get('tab') === 'departments' ? 'list' : sp.get('tab')) || 'structure' : 'people'; const nClaims = waiting(db, me).filter(c => admin || c.unit_id === me.unit_id).length;
+  const can = (p: Row) => (W.structure !== 'none' && rolesFor(role, W.structure).includes(p.role) && p.user_id !== me.user_id) || W.studioAdmin || ((MOVABLE[role] || []).includes(p.role) && p.user_id !== me.user_id);
+  const mayGrant = (p: Row) => (W.studioAdmin || role === 'unit_head' || role === 'planning_head') && p.id !== me.id && p.holder_name && !p.okr_excluded && p.status !== 'Archived';
+  return <Page title="Structure & people" desc="Design the organisation, place people in it and let them in." help={<><p><b>To bring someone in:</b> open their department in the diagram, press + Person, and write their name, title, role and work email. They get the seat the first time they open Planning. Without an email they still get in: the first time they open Planning from the tracker they appear under <b>Place people</b>; drag them into their department, or onto their name if it is already there.</p><p><b>Transfer</b> when someone moves during the year: what they did before the move stays theirs and stays with the old department. <b>Left or replaced</b> when someone goes: their results stay with the department and the next person starts clean. <b>Fix a wrong department</b> only when it was recorded wrongly from the start.</p><p><b>Departments</b> can be added, renamed, moved, merged or removed; people, plans and results always move along.</p><p>You can do this inside your own {role === 'unit_head' || role === 'planning_head' ? 'unit' : 'department'}. Role, email and sign-in stay as they are; those are set by Corporate Planning (People &amp; access).</p><p>People at your own level or above cannot be moved from here, and neither can you move yourself.</p></>}>
+ {orgAdmin && <div className="cmdbar">{admin && (cap('seeGroup') ? <UnitPicker /> : <label className="row">Unit <select value={unit || ''} onChange={e => setOwn(e.target.value)}>{units.map(u => <option key={u.id} value={u.id}>{u.name}</option>)}</select></label>)}<Seg value={tab} options={[['structure', 'Structure'], ['list', 'Department list'], ['people', 'People']]} onChange={v => setSp(v === 'structure' ? {} : { tab: v }, { replace: true })} /></div>}
+    {nClaims > 0 && tab === 'structure' && sp.get('place') !== '1' && <div className="banner" style={{ marginTop: 10 }}>{nClaims === 1 ? 'One person is' : `${nClaims} people are`} waiting to get in. <button className="linkbtn" onClick={() => setSp({ place: '1' })}>Place them</button></div>}
+    {tab === 'structure' && <Structure key={sp.get('place') || 'd'} start={sp.get('place') === '1' ? 'place' : undefined} unit={admin ? unit! : me.unit_id} />}
+    {tab === 'list' && <Departments unit={admin ? unit! : me.unit_id} admin={W.studioAdmin} />}
     {tab === 'people' && <>
     <div className="cmdbar"><input type="text" placeholder="Find" value={q} onChange={e => setQ(e.target.value)} /></div>
     {!rows.length ? <Empty>No one else in your {role === 'unit_head' || role === 'planning_head' ? 'unit' : 'department'} yet.</Empty> : <div className="tw"><table className="t"><thead><tr><th>Position</th><th>Holder</th><th>Department</th><th>Role</th><th>Reports to</th><th>Edits the whole unit's plan</th><th /></tr></thead><tbody>

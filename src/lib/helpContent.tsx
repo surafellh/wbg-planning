@@ -290,7 +290,7 @@ export const PAGE_QA: Record<string, { name: string; qa: QA }> = {
   ] },
   '/studio/people': { name: 'People & access', qa: [
     ['How do I give someone access?', 'Put their work email on their position. When they sign in with that email, they are linked automatically.'],
-    ['Someone forgot their password.', 'Find them, press Sign-in help, then Send reset link (by email) or Set temporary password (works without email). Give a temporary password privately.'],
+    ['Someone cannot sign in.', 'Planning uses the weekly tracker login. If they get into the tracker, press Switch to Planning there. If they are new, they appear under Structure & people → Place people.'],
     ['Someone left or moved.', 'Archive a leaver (their work leaves lists and scores) or change the holder and email on the position. Plan and history stay with the position.'],
     ['What is “waiting” next to a sign-in?', 'The position has an email but nobody has signed in with it yet.'],
   ] },

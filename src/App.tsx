@@ -6,7 +6,8 @@ import { DataProvider, ROLE_NAME, useData, useTerms, useWindows, moduleOn, canEn
 import { weekStart } from './lib/calc';
 import { Seg, HelpProvider } from './lib/ui';
 import { Bell } from './lib/social';
-import Login from './pages/Login';
+import DoorScreen from './pages/Login';
+import { enter, signOutBoth, watchTracker, wrongAddress, type Door } from './lib/tracker';
 import { JoinScreen } from './pages/Join';
 import { teamOf } from './pages/Work';
 import { ActivityProgress } from './pages/work/Activities';
@@ -152,7 +153,7 @@ function Shell() {
         <NavLink to="/profile" className="who" title="My profile and password" style={{ display: 'block', color: 'inherit', textDecoration: 'none' }}><b>{me.holder_name || me.title}</b>{me.title} · {ROLE_NAME[role]} · <u>My profile</u></NavLink>
         {isAdmin && <SeeAs />}
         {(SPACE === 'demo' || W.on('fn.demo')) && <button className="mod" onClick={() => setSpace(SPACE === 'demo' ? 'live' : 'demo')} title={SPACE === 'demo' ? 'Go back to the real planning space' : 'Open the practice space — nothing you enter there is real'}><Ico d="M5 4h14v12H5zM9 20h6M12 16v4" /><span>{SPACE === 'demo' ? 'Back to Live' : 'Open Demo'}</span></button>}
-        <button className="mod" onClick={() => sb.auth.signOut()}><Ico d="M15 12H4m0 0l4-4m-4 4l4 4M14 4h5a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-5" /><span>Sign out</span></button>
+        <button className="mod" onClick={signOutBoth}><Ico d="M15 12H4m0 0l4-4m-4 4l4 4M14 4h5a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-5" /><span>Sign out</span></button>
       </div>
     </aside>
     <div className="mainw">
@@ -247,15 +248,15 @@ function Shell() {
 }
 
 export default function App() {
-  const [session, setSession] = useState<any>(undefined);
-  const [recovery, setRecovery] = useState(false);
+  const [door, setDoor] = useState<Door | null>(null); const [session, setSession] = useState<any>(null);
   useEffect(() => {
-    sb.auth.getSession().then(({ data }) => setSession(data.session));
-    const { data } = sb.auth.onAuthStateChange((e, s) => { if (e === 'PASSWORD_RECOVERY') setRecovery(true); setSession(s); });
-    return () => data.subscription.unsubscribe();
+    if (wrongAddress()) return;
+    let on = true; const go = async () => { const d = await enter(); const { data } = await sb.auth.getSession(); if (on) { setSession(data.session); setDoor(d === 'open' && !data.session ? 'offline' : d); } }; go();
+    const { data } = sb.auth.onAuthStateChange((e, s) => { if (e === 'TOKEN_REFRESHED' || e === 'USER_UPDATED') setSession(s); });
+    const off = watchTracker(() => { sb.auth.signOut({ scope: 'local' }).then(() => { setSession(null); setDoor('signin'); }); });
+    return () => { on = false; data.subscription.unsubscribe(); off(); };
   }, []);
-  if (session === undefined) return null;
-  const mustChange = !!session?.user?.user_metadata?.must_change_password;
-  if (!session || recovery || mustChange) return <Login session={recovery || mustChange ? session : null} temp={mustChange} onDone={async () => { setRecovery(false); if (mustChange) { const { data } = await sb.auth.refreshSession(); setSession(data.session); } }} />;
+  if (!door) return null;
+  if (door !== 'open' || !session) return <DoorScreen door={door === 'open' ? 'offline' : door} />;
   return <DataProvider key={session.user.id} user={session.user}><HelpProvider><Shell /></HelpProvider></DataProvider>;
 }
