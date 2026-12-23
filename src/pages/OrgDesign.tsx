@@ -19,7 +19,7 @@ const T = ['org_units', 'positions'];
 export function headOf(db: DB, o: Row): Row | undefined {
   const want = o.kind === 'unit' ? ['unit_head'] : o.kind === 'division' ? ['div_head', 'dept_head'] : ['dept_head', 'planning_head', 'finance', 'div_head'];
   const here = db.positions.filter(p => p.org_unit_id === o.id); const pick = (full: boolean) => { for (const r of want) { const h = here.find(p => p.role === r && !isVacant(p) === full); if (h) return h; } return undefined; };
-  return pick(true) || (o.kind === 'unit' ? here.find(p => p.role === 'executive' && !isVacant(p)) : undefined) || pick(false);
+  return pick(true) || (o.kind === 'unit' ? here.find(p => p.role === 'executive' && !isVacant(p)) || here.find(p => p.role === 'group_strategy' && !isVacant(p)) : undefined) || pick(false);
 }
 /** Where a person stands with getting in. */
 export const signIn = (p: Row): { t: string; tone: string; tip: string } => p.user_id ? { t: 'In the app', tone: 'good', tip: 'Has signed in and is linked to this seat' }
