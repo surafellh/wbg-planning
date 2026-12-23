@@ -1,45 +1,49 @@
-/* First sign-in: pick your unit and department from the list and start, like the weekly tracker. No free typing of departments. */
-import { useEffect, useState } from 'react';
+/* Someone who has a tracker login but no seat in Planning yet: they wait here, already on the list of the people who place them.
+   People with a company address can also choose their own unit and department and start at once. */
+import { useCallback, useEffect, useState } from 'react';
 import { sb } from '../lib/supabase';
 import { useData, type Row } from '../lib/data';
-import { ClaimScreen } from './Claim';
+import { toTracker } from '../lib/tracker';
 
 const ROLES: [string, string, string][] = [['employee', 'Team member', 'You plan and record your own work.'], ['div_head', 'Division head', 'You lead a division.'], ['dept_head', 'Department head', 'You lead a department.'], ['finance', 'Finance', 'You enter the unit’s financial actuals.'], ['planning_head', 'Planning head', 'You plan for the whole unit.'], ['unit_head', 'Unit head', 'You lead the whole unit (chief, director or GM).']];
 type Opt = { domain_ok: boolean; units: { id: string; name: string; departments: { id: string; name: string; kind: string; parent: string | null }[] }[] };
 
 export function JoinScreen() {
-  const { user, reload } = useData(); const [opt, setOpt] = useState<Opt | null>(null); const [old, setOld] = useState(false);
+  const { user, reload } = useData(); const [opt, setOpt] = useState<Opt | null>(null); const [form, setForm] = useState(false); const [wait, setWait] = useState<Row | null>(null);
   const [name, setName] = useState<string>(user.user_metadata?.full_name || ''); const [unit, setUnit] = useState(''); const [org, setOrg] = useState(''); const [role, setRole] = useState('employee');
   const [seats, setSeats] = useState<Row[]>([]); const [seat, setSeat] = useState<string>(''); const [touched, setTouched] = useState(false); const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
-  const [res, setRes] = useState<Row | null>(null); const [codeOn, setCodeOn] = useState(false); const [code, setCode] = useState(''); const [pending, setPending] = useState<Row | null>(null);
-  useEffect(() => { (async () => { const { data, error } = await sb.rpc('join_options'); if (error || !data) { setOld(true); return; } setOpt(data as Opt);
-    const c = await sb.from('position_claims').select('*').eq('user_id', user.id).eq('status', 'Pending').limit(1); setPending(c.data?.[0] || null); })(); }, [user.id]);
-  useEffect(() => { if (!unit || name.trim().length < 3) { setSeats([]); return; } let live = true; const t = setTimeout(async () => { const { data } = await sb.rpc('join_matches', { p_name: name, p_unit: unit }); if (live) setSeats(data || []); }, 300); return () => { live = false; clearTimeout(t); }; }, [unit, name]);
+  const [res, setRes] = useState<Row | null>(null); const [codeOn, setCodeOn] = useState(false); const [code, setCode] = useState('');
+  const check = useCallback(async () => { const { data, error } = await sb.rpc('arrive'); if (error) { setErr(error.message); return null; } const r = data as Row; if (r.status === 'in') { await reload(); return null; } if (r.status === 'outside') { toTracker(); return null; } setWait(r); return r; }, [reload]);
+  useEffect(() => { (async () => { const r = await check(); if (!r) return; const { data } = await sb.rpc('join_options'); setOpt(data as Opt); setUnit(r.unit || ''); setOrg(r.org || ''); })(); }, [user.id, check]);
+  // opens by itself as soon as someone gives them a place
+  useEffect(() => { if (res?.status === 'role_waiting') return; const t = setInterval(() => { if (!document.hidden && !busy) check(); }, 15000); return () => clearInterval(t); }, [check, busy, res]);
+  useEffect(() => { if (!form || !unit || name.trim().length < 3) { setSeats([]); return; } let live = true; const t = setTimeout(async () => { const { data } = await sb.rpc('join_matches', { p_name: name, p_unit: unit }); if (live) setSeats(data || []); }, 300); return () => { live = false; clearTimeout(t); }; }, [unit, name, form]);
   const people = seats.filter(s => !s.vacant); const vacant = seats.filter(s => s.vacant && (!org || s.org_unit_id === org)); const words = (x: string) => x.toLowerCase().trim().split(/\s+/);
   const best = people.find(s => s.unit_id === unit && words(name).length > 1 && words(name).slice(0, 2).every((w, i) => words(s.holder_name)[i] === w));
   useEffect(() => { if (!touched) setSeat(best ? best.id : ''); }, [best?.id, touched]);
-  if (old) return <ClaimScreen />;
   const u = opt?.units.find(x => x.id === unit); const picked = seats.find(s => s.id === seat);
   async function go(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setErr(null);
     const { data, error } = await sb.rpc('join_app', { p_unit: unit, p_org: org === 'none' || !org ? null : org, p_name: name, p_role: role, p_seat: seat || null, p_title: null, p_note: org === 'none' ? 'Their department is not in the list' : null });
     setBusy(false); if (error) { setErr(error.message); return; }
     const r = data as Row; if (r.status === 'in' || r.status === 'already') { await reload(); return; }
-    if (r.status === 'role_waiting') { const c = await sb.rpc('join_code_on'); setCodeOn(!!c.data); } setRes(r);
+    if (r.status === 'role_waiting') { const c = await sb.rpc('join_code_on'); setCodeOn(!!c.data); setRes(r); return; } setForm(false); check();
   }
   async function sendCode() { setBusy(true); setErr(null); const { data, error } = await sb.rpc('approve_with_code', { cid: res!.claim, code }); setBusy(false);
     if (error) return setErr(error.message); if (data === 'ok') { await reload(); return; } setErr(data === 'locked' ? 'Too many wrong tries. Wait 15 minutes.' : data === 'off' ? 'The approval code is not switched on.' : 'That code is not right.'); }
-  const shell = (inner: React.ReactNode) => <div className="login"><div className="card stack" style={{ width: 'min(560px,100%)' }}><div className="brand" style={{ padding: 0 }}><span>WBG</span>Planning</div>{inner}<div className="row"><span className="note" style={{ flex: 1 }}>{user.email}</span><button type="button" className="btn sm" onClick={() => sb.auth.signOut()}>Sign out</button></div></div></div>;
-  if (!opt) return shell(<p className="note">Loading…</p>);
-  if (pending || res?.status === 'waiting') return shell(<><h2>Your request was sent</h2><p>{opt.domain_ok ? '' : `${user.email} is not a company address, so someone has to let you in. `}Your unit’s leaders and Group Strategy have been told. Open this page again after they confirm.</p><div><button className="btn" onClick={() => location.reload()}>Check again</button></div></>);
-  if (res) return shell(<><h2>You are in</h2><p>You can start now with team-member access. Your role as <b>{(ROLES.find(r => r[0] === (picked && picked.role !== 'employee' ? picked.role : role)) || ROLES[0])[1].toLowerCase()}</b> is waiting to be confirmed by your unit head, planning head or Group Strategy; you will see it on the bell.</p>
+  const shell = (inner: React.ReactNode) => <div className="login"><div className="card stack" style={{ width: 'min(560px,100%)' }}><div className="brand" style={{ padding: 0 }}><span>WBG</span>Planning</div>{inner}<div className="row"><span className="note" style={{ flex: 1 }}>{user.email}</span><a className="linkbtn" href="/">Back to the weekly tracker</a></div></div></div>;
+  if (!wait) return shell(err ? <div className="banner bad">{err}</div> : <p className="note">Loading…</p>);
+  if (res) return shell(<><h2>You are in</h2><p>You can start now with team-member access. Your role as <b>{(ROLES.find(r => r[0] === (picked && picked.role !== 'employee' ? picked.role : role)) || ROLES[0])[1].toLowerCase()}</b> is waiting to be confirmed; you will see it on the bell.</p>
     {codeOn && <div className="stack"><label className="f">Is Group Strategy with you? They can type the approval code here<input type="password" autoComplete="off" value={code} onChange={e => setCode(e.target.value)} /></label>{err && <div className="banner bad">{err}</div>}<div><button className="btn" disabled={busy || !code} onClick={sendCode}>Approve with code</button></div></div>}
     <div><button className="btn pri" onClick={() => reload()}>Start</button></div></>);
-  return shell(<form className="stack" onSubmit={go}><h2>Welcome. Where do you work?</h2>
+  const at = opt?.units.find(x => x.id === wait.unit); const dep = at?.departments.find(d => d.id === wait.org)?.name;
+  if (!form) return shell(<><h2>Welcome, {String(wait.name || name).split(' ')[0]}. You are on the list</h2><p>{at ? <>Your unit head, planning head and HR in <b>{at.name}{dep ? ` › ${dep}` : ''}</b> have been told, and they give you your place.</> : <>Group Strategy and HR have been told, and they give you your place.</>} You can leave this page open: it opens Planning by itself when they do.</p>
+    {opt?.domain_ok && <div className="stack" style={{ borderTop: '1px solid var(--line)', paddingTop: 12 }}><p>Don’t want to wait? Choose your unit and department and start now.</p><div><button className="btn pri" onClick={() => setForm(true)}>Choose my place</button></div></div>}</>);
+  return shell(<form className="stack" onSubmit={go}><h2>Where do you work?</h2>
     <label className="f">Your full name<input type="text" value={name} onChange={e => setName(e.target.value)} required minLength={3} autoComplete="name" /></label>
-    <label className="f">Unit<select value={unit} onChange={e => { setUnit(e.target.value); setOrg(''); setTouched(false); }} required><option value="">Choose your unit</option>{opt.units.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
+    <label className="f">Unit<select value={unit} onChange={e => { setUnit(e.target.value); setOrg(''); setTouched(false); }} required><option value="">Choose your unit</option>{opt!.units.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
     {u && <label className="f">Department<select value={org} onChange={e => setOrg(e.target.value)} required={u.departments.length > 0}><option value="">{u.departments.length ? 'Choose your department' : 'This unit has no departments'}</option>{u.departments.map(d => <option key={d.id} value={d.id}>{d.parent ? `${d.parent} › ` : ''}{d.name}</option>)}<option value={u.id}>I work directly under the head of {u.name}</option><option value="none">My department is not in the list</option></select></label>}
-    {org === 'none' && <p className="note">You can start now. Your planning head is told and puts you in the right department; your plan and results move with you.</p>}
+    {org === 'none' && <p className="note">You can start now. Your planning head or HR puts you in the right department; your plan and results move with you.</p>}
     <label className="f">Role<select value={role} onChange={e => setRole(e.target.value)}>{ROLES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
     <p className="note" style={{ marginTop: -6 }}>{ROLES.find(r => r[0] === role)![2]}{role !== 'employee' && ' You start as a team member until this is confirmed.'}</p>
     {unit && (people.length > 0 || vacant.length > 0) && <fieldset className="stack" style={{ border: '1px solid var(--line)', borderRadius: 10, padding: 12, gap: 6 }}><legend className="mini">Is a plan already here for you?</legend>
@@ -47,5 +51,5 @@ export function JoinScreen() {
       {vacant.length > 0 && <><span className="mini" style={{ marginTop: 4 }}>Or taking over an empty seat</span>{vacant.map(s => <label key={s.id} className="row" style={{ gap: 8, flexWrap: 'nowrap' }}><input type="radio" name="seat" checked={seat === s.id} onChange={() => { setSeat(s.id); setTouched(true); }} /><span>{s.title} <span className="note">{s.org}</span></span></label>)}</>}
       <label className="row" style={{ gap: 8 }}><input type="radio" name="seat" checked={seat === ''} onChange={() => { setSeat(''); setTouched(true); }} />None of these, I am new here</label></fieldset>}
     {err && <div className="banner bad">{err}</div>}
-    <button className="btn pri" disabled={busy || !unit || name.trim().length < 3}>{busy ? 'Please wait…' : 'Start'}</button></form>);
+    <div className="row"><button type="button" className="btn" onClick={() => setForm(false)}>Back</button><button className="btn pri" disabled={busy || !unit || name.trim().length < 3}>{busy ? 'Please wait…' : 'Start'}</button></div></form>);
 }

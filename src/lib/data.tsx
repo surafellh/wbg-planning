@@ -149,6 +149,16 @@ export const WORK_PAGES: Record<string, string> = { strategy: 'Strategy', cascad
 /** Modules listed in OFF_BY_DEFAULT stay hidden until switched on in Studio → Configuration → Modules. */
 const OFF_BY_DEFAULT = ['scorecards'];
 export function moduleOn(db: DB | null, k: string) { const m = db?.settings.modules || {}; return OFF_BY_DEFAULT.includes(k) ? m[k]?.enabled === true : m[k]?.enabled !== false; }
+/** Who may edit the structure and its people: every unit, their own unit, or nothing (mirrors _scope_of in the database, migration 067). */
+export type Scope = 'none' | 'unit' | 'group';
+const isHr = (db: DB, id: string) => /(^|[^a-z])(hr|human)([^a-z]|$)/i.test(db.org_units.find(o => o.id === id)?.name || '');
+export function scopeOf(db: DB, p: Row | null | undefined): Scope {
+  if (!p || p.status === 'Archived') return 'none'; if (['super_admin', 'group_strategy'].includes(p.role)) return 'group'; if (p.structure_scope) return p.structure_scope;
+  if (p.role === 'unit_head' && isHr(db, p.unit_id)) return 'group'; if (['dept_head', 'planning_head'].includes(p.role) && isHr(db, p.unit_id) && isHr(db, p.org_unit_id)) return 'group';
+  if (['unit_head', 'planning_head'].includes(p.role)) return 'unit'; return ['dept_head', 'div_head'].includes(p.role) && isHr(db, p.org_unit_id) ? 'unit' : 'none';
+}
+/** The roles an editor may give, and so also the people they may change. */
+export const rolesFor = (role: string, s: Scope): string[] => s === 'none' ? [] : ['employee', 'div_head', 'dept_head', 'finance', ...(s === 'group' ? ['planning_head', 'unit_head'] : []), ...(['super_admin', 'group_strategy'].includes(role) ? ['super_admin', 'group_strategy', 'executive'] : [])];
 /** What the signed-in person sees: a rule in Configuration → Show & hide wins, otherwise the page's usual roles. */
 export function useWindows() {
   const { db, role, me } = useData(); const w = db?.settings.windows || {};
@@ -162,8 +172,8 @@ export function useWindows() {
   const full = has('insights', ['super_admin', 'group_strategy', 'executive', 'unit_head', 'planning_head', 'finance', 'dept_head', 'div_head']);
   const item = (k: string, fk = k) => (k === 'projects' && !moduleOn(db, 'projects') ? false : on('st.' + fk, studioAdmin || roleItem(k)));
   const ins = (k: string) => on('ins.' + k, k === 'me' ? full || moduleOn(db, 'member_insights') : full);
-  const team = on('st.team', studioAdmin || ['unit_head', 'planning_head', 'dept_head', 'div_head'].includes(role)), audit = on('st.audit', studioAdmin || ['unit_head', 'planning_head'].includes(role));
-  return { on, work, ins, item, team, audit, studioAdmin, fullInsights: full, insights: ['me', 'overview', 'kr', 'org', 'people', 'projects', 'risks', 'reports', 'group'].some(ins),
+  const structure: Scope = db ? scopeOf(db, me) : 'none'; const team = on('st.team', studioAdmin || structure !== 'none' || ['unit_head', 'planning_head', 'dept_head', 'div_head'].includes(role)), audit = on('st.audit', studioAdmin || ['unit_head', 'planning_head'].includes(role));
+  return { on, work, ins, item, team, audit, studioAdmin, structure, fullInsights: full, insights: ['me', 'overview', 'kr', 'org', 'people', 'projects', 'risks', 'reports', 'group'].some(ins),
     studio: has('studio', ['super_admin', 'group_strategy', 'planning_head', 'finance', 'unit_head', 'dept_head', 'div_head', 'employee']) };
 }
 /** Who may enter financial actuals: the roles set in Studio → Configuration → Access (default Finance, planners, Group) plus members of the organisations chosen there (e.g. the Finance department). */
