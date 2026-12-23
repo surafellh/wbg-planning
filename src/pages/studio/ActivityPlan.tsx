@@ -19,7 +19,7 @@ export function planIssues(a: Row): string[] {
 const yearOf = (logic: string, ms: number[]) => { const v = ms.filter(x => x); if (!v.length) return null; if (logic === 'sum') return v.reduce((a, b) => a + b, 0); if (logic.startsWith('last')) return v[v.length - 1]; return v.reduce((a, b) => a + b, 0) / v.length; };
 
 /** Studio → Activity plan: the operating-plan activities of a unit, by key result, with their monthly plan. Planners add and edit them here;
- *  achievement is recorded in Work → Activity progress. */
+ *  achievement is recorded in Work → Activities. */
 export function ActivityPlan() {
   const { db, unit, can, me, role } = useData();
   const [edit, setEdit] = useState<Row | null>(null);
@@ -37,10 +37,10 @@ export function ActivityPlan() {
   acts.forEach(a => { const k = byId(db.key_results, a.key_result_id); const o = k && byId(db.objectives, k.objective_id); const g = k?.id || 'none'; (groups.get(g) || groups.set(g, { k, o, rows: [] }).get(g)!).rows.push(a); });
   const list = [...groups.values()].sort((a, b) => String(a.o?.text || '~').localeCompare(String(b.o?.text || '~')) || (a.k?.sort || 0) - (b.k?.sort || 0));
   const owner = (id: string) => byId(db.positions, id)?.holder_name || '—';
-  return <Page title="Activity plan" desc="The operating-plan activities that deliver each key result, with what is planned each month. Achievement is recorded in Work → Activity progress."
+  return <Page title="Activity plan" desc="The operating-plan activities that deliver each key result, with what is planned each month. Achievement is recorded in Work → Activities."
     help={<><p>Each activity serves one key result and has an owner, a unit of measure, a calculation method and a plan for each month (July–June). Leave a month empty when nothing is planned for it; a quarterly activity has figures only in its quarter months.</p>
       <p>The key result is measured by its activities: its progress is the average achievement of the activities due.</p>
-      <p>Activities from the ERP are marked <i>ERP</i>. You can correct them here, but loading a new ERP export replaces their plan with the ERP's. Activities added here stay as they are.</p></>}
+      <p>Activities from the ERP are marked <i>ERP</i>. You can correct them here, but loading a new ERP export replaces their plan with the ERP's. Activities added here stay as they are.</p><p>Everyone can add activities to their own plan. Planners of the unit can add and edit anyone's.</p></>}
     actions={mayAdd ? <button className="btn pri" onClick={() => setEdit({ unit_id: unit, target_logic: 'average', monthly: Array(12).fill(null), owner_position_id: mayEdit ? undefined : me?.id })}>+ Activity</button> : undefined}>
     <Cmd><label className="mini">Organisation <select value={org} onChange={e => setOrg(e.target.value)}><option value="">Whole unit</option>{orgs.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
       <input placeholder="Search activities" value={q} onChange={e => setQ(e.target.value)} style={{ maxWidth: 220 }} />
@@ -59,7 +59,7 @@ export function ActivityPlan() {
   </Page>;
 }
 
-function ActivityModal({ init, onClose }: { init: Row; onClose: () => void }) {
+export function ActivityModal({ init, onClose }: { init: Row; onClose: () => void }) {
   const { db, can, me } = useData(); const save = useSave(); const planner = can('editPlan');
   const [f, setF] = useState<Row>({ ...init, monthly: Array.from({ length: 12 }, (_, i) => { const v = (init.monthly || [])[i]; return v == null || Number(v) === 0 ? null : Number(v); }) });
   const set = (k: string, v: any) => setF(x => ({ ...x, [k]: v }));
@@ -68,29 +68,37 @@ function ActivityModal({ init, onClose }: { init: Row; onClose: () => void }) {
   // key results people own in this unit (combined organisation key results are measured from these, not from activities)
   const krs = db.key_results.filter(k => k.measure !== 'rollup' && (k.state || 'active') === 'active' && byId(db.objectives, k.objective_id)?.unit_id === unit && byId(db.objectives, k.objective_id)?.status !== 'Archived');
   const byObj = new Map<string, Row[]>(); krs.forEach(k => (byObj.get(k.objective_id) || byObj.set(k.objective_id, []).get(k.objective_id)!).push(k));
+  // what is mine first, then my department, then the rest of the unit; so nobody has to search a long list
+  const own = f.owner_position_id ? byId(db.positions, f.owner_position_id) : me; const canDirect = !db.missing.includes('position_history');
+  const rank = (oid: string) => { const o = byId(db.objectives, oid); return krs.some(k => k.objective_id === oid && k.owner_position_id === own?.id) || o?.owner_position_id === own?.id ? 0 : o?.org_unit_id === own?.org_unit_id ? 1 : 2; };
+  const RANK = ['Mine', 'My department', 'Elsewhere in the unit'];
+  const direct = canDirect ? db.key_results.filter(k => k.measure === 'rollup' && (k.state || 'active') === 'active' && !k.retired_at && byId(db.objectives, k.objective_id)?.org_unit_id === own?.org_unit_id && byId(db.objectives, k.objective_id)?.status !== 'Archived') : [];
   const people = db.positions.filter(p => p.unit_id === unit && p.holder_name && !p.okr_excluded && (planner || p.id === me?.id)).sort((a, b) => String(a.holder_name).localeCompare(b.holder_name));
   const suggested = yearOf(f.target_logic, (f.monthly as (number | null)[]).map(x => x || 0));
-  const ok = String(f.name || '').trim() && f.key_result_id && f.owner_position_id && (f.monthly as any[]).some(x => x);
+  const ok = String(f.name || '').trim() && f.owner_position_id && (f.monthly as any[]).some(x => x);
   async function go() {
     const pos = byId(db!.positions, f.owner_position_id);
-    const row: Row = { name: String(f.name).trim(), key_result_id: f.key_result_id, owner_position_id: f.owner_position_id, responsible: pos?.holder_name || null,
+    const row: Row = { name: String(f.name).trim(), key_result_id: f.key_result_id || null, owner_position_id: f.owner_position_id, responsible: pos?.holder_name || null,
       org_unit_id: pos?.org_unit_id || unit, unit_id: unit, uom: f.uom || null, target_logic: f.target_logic, monthly: (f.monthly as any[]).map(x => x || 0),
       annual_target: f.annual_target ?? suggested, plan_name: f.plan_name || null, fiscal_year: '2026/27' };
     const r = f.id ? await save(() => sb.from('activity_plan_lines').update(row).eq('id', f.id), ['activity_plan_lines'], 'Activity saved')
       : await save(() => sb.from('activity_plan_lines').insert({ ...row, source: 'app', actual_monthly: Array(12).fill(null) }), ['activity_plan_lines'], 'Activity added');
-    if (r) { await save(() => sb.rpc('link_kr_activities', { sp: SPACE }), ['key_results']); onClose(); }
+    if (r) { await relink(); onClose(); }
   }
+  // the database links the key result to its activities by itself (migration 064); before that, the older call does it
+  const relink = async () => { if (db!.missing.includes('position_history')) await sb.rpc('link_kr_activities', { sp: SPACE }); await save(() => Promise.resolve({ error: null }) as any, ['key_results']); };
   async function del() {
     if (!confirm(f.source === 'erp' ? 'Remove this ERP activity? It comes back with the next ERP export.' : 'Delete this activity and its recorded achievement?')) return;
-    if (await save(() => sb.from('activity_plan_lines').delete().eq('id', f.id), ['activity_plan_lines'], 'Activity removed')) { await save(() => sb.rpc('link_kr_activities', { sp: SPACE }), ['key_results']); onClose(); }
+    if (await save(() => sb.from('activity_plan_lines').delete().eq('id', f.id), ['activity_plan_lines'], 'Activity removed')) { await relink(); onClose(); }
   }
   return <Modal title={f.id ? 'Edit activity' : 'New activity'} onClose={onClose} wide>
     <div className="stack">
       {f.source === 'erp' && <p className="note">From the ERP. Changes here are replaced by the ERP's plan when a new export is loaded.</p>}
       <label className="f">Activity<input type="text" value={f.name || ''} onChange={e => set('name', e.target.value)} placeholder="What will be done" /></label>
       <div className="g2">
-        <label className="f">Key result it delivers<select value={f.key_result_id || ''} onChange={e => set('key_result_id', e.target.value)}><option value="">Choose…</option>
-          {[...byObj.entries()].map(([oid, ks]) => <optgroup key={oid} label={String(byId(db.objectives, oid)?.text || '').slice(0, 90)}>{ks.map(k => <option key={k.id} value={k.id}>{String(k.title).slice(0, 110)}</option>)}</optgroup>)}</select></label>
+        <label className="f">Key result it delivers<select value={f.key_result_id || ''} onChange={e => set('key_result_id', e.target.value)}><option value="">Not linked yet (counts for the person, not for the department)</option>
+          {direct.length > 0 && <optgroup label="Straight to a key result of my department">{direct.map(k => <option key={k.id} value={k.id}>{String(k.title).slice(0, 110)}</option>)}</optgroup>}
+          {[...byObj.entries()].sort((a, b) => rank(a[0]) - rank(b[0])).map(([oid, ks]) => <optgroup key={oid} label={`${RANK[rank(oid)]} · ${String(byId(db.objectives, oid)?.text || '').slice(0, 80)}`}>{ks.map(k => <option key={k.id} value={k.id}>{String(k.title).slice(0, 110)}</option>)}</optgroup>)}</select></label>
         <label className="f">Owner<select value={f.owner_position_id || ''} onChange={e => set('owner_position_id', e.target.value)}><option value="">Choose…</option>{people.map(p => <option key={p.id} value={p.id}>{p.holder_name} · {p.title}</option>)}</select></label>
       </div>
       <div className="g3">
