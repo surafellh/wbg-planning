@@ -7,7 +7,7 @@ export type Feature = { k: string; label: string; what: string; /** hidden until
 export const FEATURES: { group: string; items: Feature[] }[] = [
   { group: 'Work', items: [
     { k: 'work.activities', label: 'Activities', what: 'The activity plan and monthly results' }, { k: 'work.okrs', label: 'My OKRs / OKRs by person', what: 'Objectives and key results person by person' },
-    { k: 'work.strategy', label: 'Strategy & cascade', what: 'How the work connects to the strategy' }, { k: 'work.me', label: 'My performance', what: 'A person’s own result and how it is made' },
+    { k: 'work.strategy', label: 'Strategy', what: 'Vision, mission, values, pillars and goals, for everyone' }, { k: 'work.cascade', label: 'Cascade', what: 'How objectives connect: by strategy, by department, by person' }, { k: 'work.me', label: 'My performance', what: 'A person’s own result and how it is made' },
     { k: 'work.inbox', label: 'Inbox', what: 'Decisions, notifications and messages' }, { k: 'work.evaluations', label: 'Evaluations', what: '360-degree behavioural ratings to fill in' },
     { k: 'work.ontime', label: 'On-time tasks', what: 'Recurring tasks with a deadline' }, { k: 'work.record', label: 'Financial actuals', what: 'Entry of revenue and cost actuals (for people allowed to enter them)' }] },
   { group: 'Functions', items: [
@@ -19,7 +19,7 @@ export const FEATURES: { group: string; items: Feature[] }[] = [
   { group: 'Insights', items: [
     { k: 'ins.me', label: 'My insights', what: 'The organisation, the team and the person at a glance' }, { k: 'ins.overview', label: 'Overview', what: 'Operational and financial overview' }, { k: 'ins.kr', label: 'Key result follow-up', what: 'Key results that need attention' },
     { k: 'ins.org', label: 'Organisation performance', what: 'Scores of units, departments and divisions' }, { k: 'ins.people', label: 'People performance', what: 'Results and workload per person' }, { k: 'ins.projects', label: 'Projects', what: 'Project portfolio (read)' }, { k: 'ins.risks', label: 'Risks', what: 'Risk register (read)' },
-    { k: 'ins.reports', label: 'Reports', what: 'Reports and exports' }, { k: 'ins.group', label: 'Group view', what: 'All units side by side' }, { k: 'ins.map', label: 'Strategy map and Cascade & owners (older views)', what: 'Replaced by Strategy & cascade; switch on to bring them back', off: true }] },
+    { k: 'ins.reports', label: 'Reports', what: 'Reports and exports' }, { k: 'ins.group', label: 'Unit contribution', what: 'Weights of pillars, goals and units' }] },
   { group: 'Studio', items: [
     { k: 'st.monitor', label: 'Process monitor', what: 'Where each unit is in the cycle' }, { k: 'st.load', label: 'Load my unit', what: 'Copy a unit’s plan from Demo' }, { k: 'st.okr', label: 'Objective planner', what: 'Objectives, key results and weights' }, { k: 'st.activities', label: 'Activity plan', what: 'The unit’s whole activity plan' }, { k: 'st.tracker', label: 'Tracker links', what: 'Weekly tasks matched to activities' },
     { k: 'st.strategy', label: 'Strategy builder', what: 'Pillars and goals' }, { k: 'st.pillars', label: 'Pillar contribution', what: 'How much each unit serves each pillar' }, { k: 'st.targets', label: 'Targets & progress', what: 'Quarter and month targets' }, { k: 'st.revenue', label: 'Revenue plan', what: '' }, { k: 'st.budget', label: 'Budget', what: '' }, { k: 'st.resources', label: 'Resources & payments', what: '' },

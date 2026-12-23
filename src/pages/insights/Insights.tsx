@@ -21,7 +21,7 @@ export function Overview() {
   </Page>;
 }
 
-/* ---------- Alignment: how the strategy cascades, who owns each piece, how much each contributes ---------- */
+/* ---------- One objective with what sits below it: how the strategy cascades, who owns each piece, how much each contributes ---------- */
 function ObjNode({ o, p, depth, show, onPick, parentW }: { o: Row; p: Period; depth: number; show: (o: Row) => boolean; onPick: (o: Row) => void; parentW?: number }) {
   const { db } = useData(); const [open, setOpen] = useState(depth < 1); if (!db) return null;
   const kids = db.objectives.filter(c => c.parent_objective_id === o.id || (c.parent_kr_id && krsOf(db, o.id).some(k => k.id === c.parent_kr_id))).filter(show);
@@ -49,28 +49,6 @@ function ObjDrawer({ o, p, onClose }: { o: Row; p: Period; onClose: () => void }
     <div><h4>Comments</h4><Thread entity="objective" id={o.id} link="/strategy" title={o.text} /></div>
     {kr && <KrDrawer id={kr} p={p} onClose={() => setKr(null)} />}
   </Drawer>;
-}
-export function Alignment() {
-  const { db, unit, line } = useData(); const { t } = useTerms(); const [p, setP] = usePeriod(); const [ind, setInd] = useState<'org' | 'all'>('org'); const [q, setQ] = useState(''); const [pick, setPick] = useState<Row | null>(null);
-  if (!db || !unit) return null;
-  const show = (o: Row) => (ind === 'all' || o.level !== 'individual') && (!line || line.objs.has(o.id));
-  const match = (o: Row) => !q || o.text.toLowerCase().includes(q.toLowerCase()) || posName(db, o.owner_position_id).toLowerCase().includes(q.toLowerCase());
-  const tree = unitGoalsTree(db, unit); const objs = db.objectives.filter(o => o.unit_id === unit && o.status !== 'Archived' && (!line || line.objs.has(o.id)));
-  const linked = objs.filter(o => o.unit_goal_id || o.parent_objective_id || o.parent_kr_id).length;
-  const loose = objs.filter(o => !o.unit_goal_id && !o.parent_objective_id && !o.parent_kr_id && show(o));
-  const ppl = new Set(objs.map(o => o.owner_position_id)).size;
-  return <Page title="Strategy map" desc={`How the strategy cascades: ${t('pillar', true).toLowerCase()} → ${t('goal', true).toLowerCase()} → unit, department, division and personal ${t('objective', true).toLowerCase()} — who owns each one and how much it contributes.`} help={<><p>Each row is an {t('objective').toLowerCase()} with its score for the period, owner and status. "Contributes x%" is its cascade weight in the {t('objective').toLowerCase()} above. Click any row for the chain up to the strategy, its {t('key_result', true).toLowerCase()} and comments.</p><p>Switch on "Include personal" to see individual {t('objective', true).toLowerCase()} under the team ones they support.</p></>}>
-    <ViewTabs items={[['/insights/map', 'Strategy map', 'Pillar → goal → objectives → key results, with progress'], ['/insights/alignment', 'Cascade & owners', 'How objectives cascade, who owns each one and how much it contributes']]} />
-    <Cmd right={<><input type="text" placeholder="Find an objective or person" value={q} onChange={e => setQ(e.target.value)} /><Seg value={ind} options={[['org', 'Organisation only'], ['all', 'Include personal']]} onChange={setInd} /><PeriodPicker value={p} onChange={setP} /></>} />
-    <div className="kpis"><div className="tile"><div className="tv">{objs.length}</div><div className="tl">{t('objective', true)}</div></div><div className="tile"><div className="tv">{pct(objs.length ? linked / objs.length : null)}</div><div className="tl">Linked to the strategy</div></div><div className="tile"><div className="tv">{ppl}</div><div className="tl">People owning {t('objective', true).toLowerCase()}</div></div><div className="tile" style={{ gridColumn: 'span 2' }}><div className="tl" style={{ marginBottom: 6 }}>{t('key_result', true)} · {periodLabel(p)}</div><StatusStack counts={statusCounts(db, unitKrs(db, unit), p)} compact /></div></div>
-    {tree.filter(({ goals }) => !line || goals.some(g => db.objectives.some(o => o.unit_goal_id === g.id && show(o)))).map(({ p: pil, goals }) => <section key={pil.id} className="tpil"><div className="tpilh"><Ring p={pillarScore(db, pil.id, p)} size={34} /><b>{pil.code} · {pil.name}</b></div>
-      {goals.map(g => { const os = db.objectives.filter(o => o.unit_goal_id === g.id && show(o)).filter(o => match(o) || db.objectives.some(c => c.parent_objective_id === o.id && match(c)));
-        if (line && !os.length) return null;
-        return <div key={g.id} className="tgoal"><div className="tgoalh"><Ring p={goalScore(db, g.id, p)} size={28} /><span>{g.code} {g.name}</span>{byId(db.group_goals, g.group_goal_id) && <small>↗ {byId(db.group_goals, g.group_goal_id)?.name}</small>}</div>
-          {os.map(o => <ObjNode key={o.id} o={o} p={p} depth={0} show={show} onPick={setPick} />)}{!os.length && <p className="note" style={{ marginLeft: 36 }}>Nothing cascades from this {t('goal').toLowerCase()} yet.</p>}</div>; })}</section>)}
-    {loose.length > 0 && <section className="tpil"><div className="tpilh warn"><b>Not linked to the strategy · {loose.length}</b></div>{loose.filter(match).map(o => <ObjNode key={o.id} o={o} p={p} depth={0} show={show} onPick={setPick} />)}</section>}
-    {pick && <ObjDrawer o={pick} p={p} onClose={() => setPick(null)} />}
-  </Page>;
 }
 
 /* ---------- Who is doing what ---------- */
@@ -101,8 +79,8 @@ export type { DB };
 
 
 /* ---------- All units cascade: every unit's goals under each Group goal, down to the objectives, in one place ---------- */
-export function AllUnitsCascade() {
-  const { db, unit, can } = useData(); const { t } = useTerms(); const [p, setP] = usePeriod(); const [u, setU] = useState(''); const [q, setQ] = useState(''); const [pick, setPick] = useState<Row | null>(null); const [open, setOpen] = useState<Set<string>>(new Set());
+export function AllUnitsCascade({ p }: { p: Period }) {
+  const { db, unit, can } = useData(); const { t } = useTerms(); const [u, setU] = useState(''); const [q, setQ] = useState(''); const [pick, setPick] = useState<Row | null>(null); const [open, setOpen] = useState<Set<string>>(new Set());
   if (!db) return null;
   const grp = can('seeGroup'); const mine = grp ? null : unit;
   const show = (o: Row) => o.level !== 'individual' && liveObj(o);
@@ -117,8 +95,8 @@ export function AllUnitsCascade() {
       {o1 && (os.length ? os.map(o => <ObjNode key={o.id} o={o} p={p} depth={0} show={show} onPick={setPick} />) : <p className="note" style={{ marginLeft: 36 }}>No objectives under this goal yet.</p>)}</div>; };
   const pillars = db.group_pillars.slice().sort((a, b) => a.sort - b.sort);
   const loose = ugOf(null).filter(g => match(g, byId(db.org_units, g.unit_id)?.name || ''));
-  return <Page title="All units cascade" desc={`Every unit's goals and objectives under each Group goal, in one place. Click a unit goal to open its objectives.`} help={<><p>Pillar → Group goal → each unit's goal (with the unit named) → that unit's objectives, department and division objectives below. Personal objectives are not shown. Use the unit picker to look at one unit, or search for a unit, goal or objective.</p><p>{grp ? 'You see every unit.' : 'You see your own unit; Group Strategy and top management see all units.'}</p></>}>
-    <Cmd right={<>{grp && <select value={u} onChange={e => setU(e.target.value)}><option value="">All units</option>{unitsAll.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}<input type="text" placeholder="Find a unit, goal or objective" value={q} onChange={e => setQ(e.target.value)} /><button className="btn sm" onClick={() => setOpen(new Set(db.unit_goals.map(g => g.id)))}>Open all</button><button className="btn sm" onClick={() => setOpen(new Set())}>Close all</button><PeriodPicker value={p} onChange={setP} /></>} />
+  return <div>
+    <div className="cmdbar">{grp && <select value={u} onChange={e => setU(e.target.value)}><option value="">All units</option>{unitsAll.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select>}<input type="text" placeholder="Find a unit, goal or objective" value={q} onChange={e => setQ(e.target.value)} /><button className="btn sm" onClick={() => setOpen(new Set(db.unit_goals.map(g => g.id)))}>Open all</button><button className="btn sm" onClick={() => setOpen(new Set())}>Close all</button></div>
     {pillars.map(pil => { const goals = db.group_goals.filter(g => g.pillar_id === pil.id).sort((a, b) => String(a.code || '').localeCompare(String(b.code || ''), undefined, { numeric: true }));
       return <section key={pil.id} className="tpil"><div className="tpilh"><b>{pil.code ? pil.code + ' · ' : ''}{pil.name}</b></div>
         {goals.map(gg => { const ugs = ugOf(gg.id).filter(g => match(g, byId(db.org_units, g.unit_id)?.name || '')).sort((a, b) => String(byId(db.org_units, a.unit_id)?.name).localeCompare(String(byId(db.org_units, b.unit_id)?.name)));
@@ -127,5 +105,5 @@ export function AllUnitsCascade() {
             {ugs.map(g => <UnitGoal key={g.id} g={g} />)}{!ugs.length && <p className="note" style={{ marginLeft: 18 }}>No unit has taken this goal on yet.</p>}</div>; })}</section>; })}
     {loose.length > 0 && <section className="tpil"><div className="tpilh warn"><b>Unit goals not linked to a Group goal · {loose.length}</b></div>{loose.sort((a, b) => String(byId(db.org_units, a.unit_id)?.name).localeCompare(String(byId(db.org_units, b.unit_id)?.name))).map(g => <UnitGoal key={g.id} g={g} />)}</section>}
     {pick && <ObjDrawer o={pick} p={p} onClose={() => setPick(null)} />}
-  </Page>;
+  </div>;
 }

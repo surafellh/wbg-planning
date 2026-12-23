@@ -85,7 +85,7 @@ export function Inbox({ embedded }: { embedded?: boolean }) {
   async function decideObj(o: Row, ok: boolean) {
     const n = note[o.id]?.trim() || null; if (!ok && !n) { alert('Write a short note so they know what to change.'); return; }
     if (await save(() => sb.from('objectives').update({ status: ok ? 'Approved' : 'Returned', approved_by: ok ? user.id : null, approved_at: ok ? new Date().toISOString() : null, review_note: n }).eq('id', o.id), ['objectives'], ok ? 'Approved' : 'Returned'))
-      await notifyPositions(db!, [o.owner_position_id], 'okr', `${ok ? 'Approved' : 'Returned'}: ${o.text}`, '/strategy', n || undefined);
+      await notifyPositions(db!, [o.owner_position_id], 'okr', `${ok ? 'Approved' : 'Returned'}: ${o.text}`, '/cascade', n || undefined);
   }
   return <div className={embedded ? '' : 'light'}>
     <p className="note" style={{ marginBottom: 10 }}>{total ? `${total} things waiting for you` : 'Nothing waiting — all clear.'}</p>
@@ -187,7 +187,7 @@ export function Today() {
         <li><Link to="/studio/tracker-links">Tracker links</Link> — confirm which weekly tasks deliver which activity.</li></ol></div></section>}
     <div className="tiles3">
       <a href="/" className="ltile" style={{ textDecoration: 'none', color: 'inherit' }}><small>This week</small><b>Enter your week in the weekly tracker</b><span>Open the weekly tracker →</span></a>
-      <Link to="/strategy" className="ltile"><small>{role !== 'employee' && scopeOrgs.size > 1 ? `${byId(db.org_units, me.org_unit_id)?.name} and below` : byId(db.org_units, me.org_unit_id)?.name} · {t('key_result', true).toLowerCase()}</small><b>{deptKrs.length ? (onT + off ? `${onT} on track · ${off} off track` : `${deptKrs.length} ${t('key_result', true).toLowerCase()} · no update yet`) : `No ${t('key_result', true).toLowerCase()} of its own`}</b><span>How we are doing →</span></Link>
+      <Link to="/cascade" className="ltile"><small>{role !== 'employee' && scopeOrgs.size > 1 ? `${byId(db.org_units, me.org_unit_id)?.name} and below` : byId(db.org_units, me.org_unit_id)?.name} · {t('key_result', true).toLowerCase()}</small><b>{deptKrs.length ? (onT + off ? `${onT} on track · ${off} off track` : `${deptKrs.length} ${t('key_result', true).toLowerCase()} · no update yet`) : `No ${t('key_result', true).toLowerCase()} of its own`}</b><span>How we are doing →</span></Link>
       <Link to="/me" className="ltile"><small>My result · {periodLabel(p)}</small><b>{r.R == null ? 'No result yet' : `${pct(r.R)} · ${bandOf(r.R, db)}`}</b><span>See how it is made →</span></Link>
     </div>
     {W.on('today.happy') && <HappyCard />}

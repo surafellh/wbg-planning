@@ -5,6 +5,7 @@ import { sb } from '../lib/supabase';
 import { Page, Modal, Empty, Seg, UnitPicker } from '../lib/ui';
 import { useSearchParams } from 'react-router-dom';
 import { Departments, MovePerson } from './Departments';
+import { Structure } from './OrgDesign';
 import { ClaimsPanel } from './Claim';
 
 /** Which roles a leader may move (mirrors the database rule in set_position_org). */
@@ -29,12 +30,13 @@ export default function Team() {
   const rows = db.positions.filter(p => scope.has(p.org_unit_id) && p.id !== me.id && (!q || [p.holder_name, p.title].some(x => (x || '').toLowerCase().includes(q.toLowerCase()))))
     .sort((a, b) => (byId(db.org_units, a.org_unit_id)?.name || '').localeCompare(byId(db.org_units, b.org_unit_id)?.name || '') || (a.holder_name || '~').localeCompare(b.holder_name || '~'));
   const orgs = db.org_units.filter(o => scope.has(o.id)).sort((a, b) => a.name.localeCompare(b.name));
-  const orgAdmin = admin || role === 'unit_head' || role === 'planning_head'; const tab = orgAdmin ? sp.get('tab') || 'people' : 'people'; const nClaims = db.position_claims.filter(c => c.status === 'Pending' && c.user_id !== me.user_id).length;
+  const orgAdmin = admin || role === 'unit_head' || role === 'planning_head'; const tab = orgAdmin ? (sp.get('tab') === 'departments' ? 'list' : sp.get('tab')) || 'structure' : 'people'; const nClaims = db.position_claims.filter(c => c.status === 'Pending' && c.user_id !== me.user_id).length;
   const can = (p: Row) => admin || ((MOVABLE[role] || []).includes(p.role) && p.user_id !== me.user_id);
   const mayGrant = (p: Row) => (admin || role === 'unit_head' || role === 'planning_head') && p.id !== me.id && p.holder_name && !p.okr_excluded && p.status !== 'Archived';
-  return <Page title="Team & departments" desc="The people in your department or unit, the departments themselves, and people who join." help={<><p><b>Transfer</b> when someone moves during the year: what they did before the move stays theirs and stays with the old department. <b>Left or replaced</b> when someone goes: their results stay with the department and the next person starts clean. <b>Fix department</b> only when it was recorded wrongly from the start.</p><p><b>Departments</b> can be added, renamed, moved, merged or removed; people, plans and results always move along.</p><p>You can do this inside your own {role === 'unit_head' || role === 'planning_head' ? 'unit' : 'department'}. Role, email and sign-in stay as they are; those are set by Corporate Planning (People &amp; access).</p><p>People at your own level or above cannot be moved from here, and neither can you move yourself.</p></>}>
- {orgAdmin && <div className="cmdbar">{admin && <UnitPicker />}<Seg value={tab} options={[['people', 'People'], ['departments', 'Departments'], ['joining', `Joining${nClaims ? ` (${nClaims})` : ''}`]]} onChange={v => setSp(v === 'people' ? {} : { tab: v }, { replace: true })} /></div>}
-    {tab === 'departments' && <Departments unit={admin ? unit! : me.unit_id} />}
+  return <Page title="Structure & people" desc="Design the organisation, place people in it and let them in." help={<><p><b>To bring someone in:</b> open their department in the diagram, press + Person, and write their name, title, role and work email. They get the seat the first time they sign in. If you do not have the email, they can join by themselves and choose the department; leaders then wait under Joining.</p><p><b>Transfer</b> when someone moves during the year: what they did before the move stays theirs and stays with the old department. <b>Left or replaced</b> when someone goes: their results stay with the department and the next person starts clean. <b>Fix a wrong department</b> only when it was recorded wrongly from the start.</p><p><b>Departments</b> can be added, renamed, moved, merged or removed; people, plans and results always move along.</p><p>You can do this inside your own {role === 'unit_head' || role === 'planning_head' ? 'unit' : 'department'}. Role, email and sign-in stay as they are; those are set by Corporate Planning (People &amp; access).</p><p>People at your own level or above cannot be moved from here, and neither can you move yourself.</p></>}>
+ {orgAdmin && <div className="cmdbar">{admin && <UnitPicker />}<Seg value={tab} options={[['structure', 'Structure'], ['list', 'Department list'], ['people', 'People'], ['joining', `Joining${nClaims ? ` (${nClaims})` : ''}`]]} onChange={v => setSp(v === 'structure' ? {} : { tab: v }, { replace: true })} /></div>}
+    {tab === 'structure' && <Structure unit={admin ? unit! : me.unit_id} />}
+    {tab === 'list' && <Departments unit={admin ? unit! : me.unit_id} admin={admin} />}
     {tab === 'joining' && <ClaimsPanel always />}
     {tab === 'people' && <>
     <div className="cmdbar"><input type="text" placeholder="Find" value={q} onChange={e => setQ(e.target.value)} /></div>

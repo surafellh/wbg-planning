@@ -144,7 +144,7 @@ export const STUDIO_ITEMS: Record<string, string[]> = {
   risks: ['super_admin', 'group_strategy', 'unit_head', 'planning_head'],
 };
 export const STUDIO_LABELS: Record<string, string> = { monitor: 'Process monitor', strategy: 'Strategy builder', okr: 'Objective planner', targets: 'Targets & progress', revenue: 'Revenue plan', budget: 'Budget', resources: 'Resources', rescope: 'Rescope & versions', calendar: 'Planning calendar', scorecards: 'Scorecards', projects: 'Project portfolio', replan: 'ERP OKR replan', behaviour: 'Behavioural evaluation', risks: 'Risk register' };
-export const WORK_PAGES: Record<string, string> = { strategy: 'Strategy & cascade', okrs: 'OKRs by person', plan: 'Plan', record: 'Record', inbox: 'Inbox', evaluations: 'Evaluations', ontime: 'On-time tasks', me: 'My performance' };
+export const WORK_PAGES: Record<string, string> = { strategy: 'Strategy', cascade: 'Cascade', okrs: 'OKRs by person', plan: 'Plan', record: 'Record', inbox: 'Inbox', evaluations: 'Evaluations', ontime: 'On-time tasks', me: 'My performance' };
 /** Optional modules (Studio → Configuration → Modules). */
 /** Modules listed in OFF_BY_DEFAULT stay hidden until switched on in Studio → Configuration → Modules. */
 const OFF_BY_DEFAULT = ['scorecards'];
@@ -189,9 +189,18 @@ export function managerOf(db: DB, pos: Row): Row | undefined {
   if (o && !isVacant(o) && o.id !== pos.id) return o;
   return orgHead(db, pos);
 }
+/* In a unit the unit head comes first, whoever else is placed directly under the unit; and nobody reports to someone of a lower rank in the same place
+   (two leads in one organisation would otherwise be each other's manager and approvals would go round in a circle). */
+const HEAD_RANK = ['unit_head', 'executive', 'group_strategy', 'super_admin', 'dept_head', 'planning_head', 'finance', 'div_head'];
+const headRank = (p: Row) => { const i = HEAD_RANK.indexOf(p.role); return i < 0 ? 99 : i; };
 function orgHead(db: DB, pos: Row): Row | undefined {
   let org = db.org_units.find(u => u.id === pos.org_unit_id);
-  while (org) { const h = db.positions.find(p => p.org_unit_id === org!.id && p.level !== 'employee' && p.id !== pos.id && !isVacant(p) && !(org!.kind !== 'unit' && org!.kind !== 'group' && ['super_admin', 'group_strategy', 'executive'].includes(p.role))); if (h) return h; org = db.org_units.find(u => u.id === org!.parent_id); }
+  while (org) {
+    const o = org; const own = o.id === pos.org_unit_id && pos.level !== 'employee';
+    const h = db.positions.filter(p => p.org_unit_id === o.id && p.level !== 'employee' && p.id !== pos.id && !isVacant(p) && (!own || headRank(p) < headRank(pos))
+      && !(o.kind !== 'unit' && o.kind !== 'group' && ['super_admin', 'group_strategy', 'executive'].includes(p.role))).sort((a, b) => headRank(a) - headRank(b))[0];
+    if (h) return h; org = db.org_units.find(u => u.id === o.parent_id);
+  }
   return undefined;
 }
 

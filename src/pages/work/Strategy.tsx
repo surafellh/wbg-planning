@@ -1,29 +1,23 @@
-/* WORK WINDOW — How we cascade: for the person's own organisational structure, how the objectives cascade
+/* WORK WINDOW — Strategy (the plan everyone reads) and the strategy path of the Cascade page: for the person's own organisational structure, how the objectives cascade
    from the pillar and strategic goal down through unit, department and division to their own deliverables.
    My insights: the performance that concerns the person — their organisation, their own result and work, and (for heads) their team. */
 import { useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { useData, useTerms, byId, posName, type DB, type Row } from '../../lib/data';
 import { ORG_BASIS, orgResult, ownerAt, isPlanActivity, ownersOf, plannedIn, activityDue, objScore, objState, krsOf, krState, childObjectives, liveObj, currentPeriod, periodLabel, pct, fmt, orgScoreOwn, orgScore, MONTHS, curMonth, qOfMonth, qMonths, personResult, bandOf, workStats, weekStart, ymd, weekLabel, delivScore, subtreeIds, ownShare, krDrivers, type Period } from '../../lib/calc';
 import { UnitPicker, HowItWorks, Ring, Bar, StatePill, Empty, StatusStack, Seg, LineChart, BarChart, PeriodPicker, usePeriod, Pill } from '../../lib/ui';
 import { unitGoalsTree, goalScore, pillarScore, statusCounts, unitKrs, IdentityModal } from '../Goals';
 import { isHead, headedOrgs } from './Plan';
 import { KrDrawer } from '../Goals';
-import { AllUnitsCascade } from '../insights/Insights';
 import { teamOf } from '../Work';
 
 const LEVEL: Record<string, string> = { unit: 'Unit', department: 'Department', division: 'Division' };
 /** Objectives that deliver an objective: cascaded to it directly or to one of its key results. */
 function kidsOf(db: DB, o: Row) { const ks = new Set(krsOf(db, o.id, true).map(k => k.id)); return db.objectives.filter(c => c.level !== 'individual' && liveObj(c) && (c.parent_objective_id === o.id || (c.parent_kr_id && ks.has(c.parent_kr_id)))); }
 
-/** One home for the strategy: how my work connects to it, the plan itself, and (Group roles) every unit side by side. */
-export function StrategyHub() {
-  const { can } = useData(); const [q, setQ] = useSearchParams(); const all = can('seeGroup'); const v = q.get('view'); const view = v === 'plan' ? 'plan' : v === 'units' && all ? 'units' : 'cascade';
-  const opts: [string, string][] = [['cascade', 'How we cascade'], ['plan', 'Strategic plan'], ...(all ? [['units', 'All units'] as [string, string]] : [])];
-  return <><div className="viewsw"><Seg value={view} options={opts} onChange={x => setQ(x === 'cascade' ? {} : { view: x })} /></div>{view === 'plan' ? <StrategicPlan /> : view === 'units' ? <AllUnitsCascade /> : <OurStrategy />}</>;
-}
-export function OurStrategy() {
-  const { db, me, role, unit: selUnit, line, can } = useData(); const [kr, setKr] = useState<string | null>(null); const { t } = useTerms(); const [p, setP] = usePeriod(); const [scope0, setScope] = useState<'mine' | 'unit'>('mine'); const scope = line ? 'mine' : scope0; const [open, setOpen] = useState<Set<string>>(new Set());
+/** The path from the strategy down: pillar, goal, then each level's objectives. Shown on the Cascade page. */
+export function OurStrategy({ p, scope: scope0 }: { p: Period; scope: 'mine' | 'unit' }) {
+  const { db, me, role, unit: selUnit, line, can } = useData(); const [kr, setKr] = useState<string | null>(null); const { t } = useTerms(); const scope = line ? 'mine' : scope0; const [open, setOpen] = useState<Set<string>>(new Set());
   const rel = useMemo(() => { if (!db || !me) return { chain: new Set<string>(), below: new Set<string>() };
     const chain = new Set<string>(); let o = byId(db.org_units, me.org_unit_id); while (o && o.kind !== 'group') { chain.add(o.id); o = byId(db.org_units, o.parent_id); }
     return { chain, below: isHead(role) ? headedOrgs(db, me, role) : new Set<string>([me.org_unit_id]) }; }, [db, me, role]);
@@ -53,9 +47,7 @@ export function OurStrategy() {
       {kids.length > 0 && <div className="ckids">{kids.map(c => <Obj key={c.id} o={c} depth={depth + 1} />)}</div>}
     </div>;
   };
-  return <div className="light wide">
-    <div className="lhead"><div><h1>How we cascade</h1><p>From the pillar and strategic goal down to {myOrg?.name} and your own activities: each level's {t('objective', true).toLowerCase()} deliver the one above, and their scores roll up.<HowItWorks><h3>What this page is for</h3><p>How your work connects to the strategy: <b>pillar → strategic goal → unit objective → department → division → your activities</b>. Click a key result to see the activities behind it.</p><p>Use <b>My structure</b> for the chain you belong to, or <b>Whole unit</b> to see every department. Scores are for the period you pick.</p></HowItWorks></p></div>
-      <div className="row">{(atGroup || grp) && <UnitPicker />}{!atGroup && !viewUnit && !line && <Seg value={scope} options={[['mine', 'My structure'], ['unit', 'Whole unit']]} onChange={setScope} />}<PeriodPicker value={p} onChange={setP} /></div></div>
+  return <div>
     <div className="clegend"><span><b>Pillar</b> → <b>strategic goal</b> → <b>unit</b> {t('objective', true).toLowerCase()} → <b>department</b> → <b>division</b> → <b>you</b></span><span className="mini">Click an {t('objective').toLowerCase()} to open its {t('key_result', true).toLowerCase()}. Your organisation is highlighted. The ring is the score for {periodLabel(p)}.</span></div>
     {!tree.length && !loose.length ? <Empty>No cascade for {myOrg?.name} yet — it has no {t('objective', true).toLowerCase()} linked to a strategic goal. {isHead(role) ? 'Link them in Studio → Objective planner.' : 'Your manager links them when planning.'}</Empty> :
       tree.map(({ pil, goals }) => <section key={pil.id} className="cpil">
@@ -82,7 +74,7 @@ export function StrategicPlan() {
     <div className="ident"><div className="lcard"><h4>{who} vision</h4><div className="big">{st?.vision || '—'}</div></div><div className="lcard"><h4>{who} mission</h4><div>{st?.mission || '—'}</div></div></div>
     <div className="lcard" style={{ marginTop: 10 }}><h4>Core values</h4>{(st?.values || []).length ? <div className="vals">{st!.values.map((v: Row) => <div key={v.name}><b>{v.name}</b>{v.text && <span className="note">{v.text}</span>}</div>)}</div> : <p className="note">Not entered yet — Studio → Strategy builder → Edit vision, mission and values.</p>}</div></>;
   return <div className="light wide">
-    <div className="lhead"><div><h1>Strategic plan</h1><p>{view === 'group' ? `Wagwago Business Group${gst?.period ? ' · ' + gst.period : ''}` : `${unit?.name}${ust?.period ? ' · ' + ust.period : ''}`} — where we are going.<HowItWorks><h3>What this page is for</h3><p>The whole strategic plan: the <b>Group</b> vision, mission and core values, all its <b>pillars</b> and <b>strategic goals</b>; and your unit's own plan, with the Group goals each unit goal serves. Goals your unit serves are marked. Every objective in the app delivers one of these goals. Group Strategy maintains it in Studio → Strategy builder.</p></HowItWorks></p></div>
+    <div className="lhead"><div><h1>Strategy</h1><p>{view === 'group' ? `Wagwago Business Group${gst?.period ? ' · ' + gst.period : ''}` : `${unit?.name}${ust?.period ? ' · ' + ust.period : ''}`} — where we are going.<HowItWorks><h3>What this page is for</h3><p>The whole strategic plan: the <b>Group</b> vision, mission and core values, all its <b>pillars</b> and <b>strategic goals</b>; and your unit's own plan, with the Group goals each unit goal serves. Goals your unit serves are marked. Every objective in the app delivers one of these goals. Group Strategy maintains it in Studio → Strategy builder.</p></HowItWorks></p></div>
       <div className="row">{view === 'unit' && <UnitPicker />}<Seg value={view} options={[['group', 'Group strategic plan'], ['unit', can('seeGroup') ? 'Unit plan' : unit?.name || 'Our unit']]} onChange={setView} /><PeriodPicker value={p} onChange={setP} /></div></div>
     {view === 'group' ? <>
       <Ident st={gst} who="Group" />
@@ -106,7 +98,7 @@ export function StrategicPlan() {
         {tree.length ? <div className="pilgrid">{tree.map(({ p: pil, goals }) => <div key={pil.id} className="pilcard"><div className="ph"><Ring p={pillarScore(db, pil.id, p)} size={38} /><b>{pil.code} · {pil.name}</b></div>{pil.description && pil.description !== 'Group pillar' && <div className="note">{pil.description}</div>}
           {goals.map(g => { const gg = byId(db.group_goals, g.group_goal_id); return <div key={g.id} className="lg row"><span style={{ flex: 1 }}>{g.code} {g.name}{g.weight != null && <span className="mini"> · {fmt(Number(g.weight))}% of the pillar</span>}{gg && <div className="mini">serves Group {gg.code} {gg.name}</div>}{g.description && <div className="mini">{g.description}</div>}</span><span className="mini">{pct(goalScore(db, g.id, p))}</span></div>; })}</div>)}</div>
           : <p className="note">{unit?.name} has no pillars or goals of its own yet; its work serves the Group goals directly.</p>}</section></>}
-    <p className="note">How your organisation's {t('objective', true).toLowerCase()} deliver these goals: <Link to="/strategy">How we cascade</Link>.</p>
+    <p className="note">How your organisation's {t('objective', true).toLowerCase()} deliver these goals: <Link to="/cascade">Cascade</Link>.</p>
   </div>;
 }
 
@@ -127,7 +119,7 @@ export function MyInsights() {
     <div className="lhead"><div><h1>My insights</h1><p>How {org?.name}, {head ? 'your team' : 'your colleagues'} and you are doing.<HowItWorks><h3>What this page is for</h3><p>How your organisation, your team and you are doing this period: the organisation's score and key results, how much of the plan has been recorded, and your own result. It is read-only: plan and record in Work → Activities.</p></HowItWorks></p></div><PeriodPicker value={p} onChange={setP} /></div>
     <div className="tiles3">
       <Link to="/me" className="ltile"><small>My result · {periodLabel(p)}</small><b>{pct(r.R)} · {bandOf(r.R, db)}</b><Bar p={r.R} /><span>{r.s ? `${Math.round(r.s * 100)}% ${r.orgLabel.split(' · ')[0].toLowerCase()} + ${Math.round((1 - r.s) * 100)}% my work` : 'From my own work'}</span></Link>
-      <Link to="/strategy" className="ltile"><small>{org?.name} · {periodLabel(p)}</small><b>{pct(orgScore(db, me.org_unit_id, p))} of targets</b><StatusStack counts={statusCounts(db, orgKrs, p)} compact /><span>See the cascade →</span></Link>
+      <Link to="/cascade" className="ltile"><small>{org?.name} · {periodLabel(p)}</small><b>{pct(orgScore(db, me.org_unit_id, p))} of targets</b><StatusStack counts={statusCounts(db, orgKrs, p)} compact /><span>See the cascade →</span></Link>
       <Link to={`/activities?m=${lm}${head ? '&scope=team' : ''}`} className="ltile"><small>{MONTHS[lm - 1]} results recorded</small><b>{mineRec[lm - 1].due ? `${mineRec[lm - 1].done} of ${mineRec[lm - 1].due} mine` : 'Nothing of mine was due'}</b><Bar p={share(mineRec[lm - 1])} /><span>{head ? `Team: ${teamRec[lm - 1].done} of ${teamRec[lm - 1].due}` : 'Record them →'}</span></Link>
     </div>
     <div className="g2" style={{ marginTop: 12 }}>

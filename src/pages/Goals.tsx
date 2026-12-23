@@ -80,23 +80,13 @@ export function KrRow({ k, p, onOpen, color }: { k: Row; p: Period; onOpen: (id:
 }
 
 
-/** Two ways to read the cascade: by organisation (unit → departments → divisions, the default) or by person (adds each person's own objectives). */
-let cascadeMode: 'org' | 'person' = (() => { try { return localStorage.getItem('cascade_mode') === 'person' ? 'person' : 'org'; } catch { return 'org'; } })();
-const cascadeSubs = new Set<() => void>();
-export const getCascadeMode = () => cascadeMode;
-export function useCascadeMode() { return useSyncExternalStore(f => { cascadeSubs.add(f); return () => { cascadeSubs.delete(f); }; }, () => cascadeMode); }
-export function CascadeToggle() {
-  const m = useCascadeMode();
-  return <Seg value={m} options={[['org', 'By organisation'], ['person', 'By person']]} onChange={v => { cascadeMode = v; try { localStorage.setItem('cascade_mode', v); } catch { /* ignore */ } cascadeSubs.forEach(f => f()); }} />;
-}
-
 /** The cascade by person: each person with the objectives they own and the key results under them, nested by who reports to whom. Not tied to the organisation's objectives. */
 export function PersonCascade({ unit, p }: { unit: string; p: Period }) {
   const { db, me, role } = useData(); const [kr, setKr] = useState<string | null>(null); const [shut, setShut] = useState<Set<string>>(new Set());
   if (!db || !me) return null;
   const vis = visiblePositionIds(db, me, role, unit);
   // same people and the same objectives as OKRs by person: everyone in the unit with live objectives or key results of their own
-  const owners = db.positions.filter(x => vis.has(x.id) && !isVacant(x) && (x.unit_id === unit || x.id === me.id) && personOkrs(db, x.id).objs.length > 0);
+  const owners = db.positions.filter(x => vis.has(x.id) && !isVacant(x) && x.unit_id === unit && personOkrs(db, x.id).objs.length > 0);
   const ownerIds = new Set(owners.map(o => o.id));
   const up = (pos: Row): Row | undefined => { let m = managerOf(db, pos), n = 0; while (m && !ownerIds.has(m.id) && n++ < 8) m = managerOf(db, m); return m && ownerIds.has(m.id) && m.id !== pos.id ? m : undefined; };
   const kids = new Map<string, Row[]>(); const roots: Row[] = [];
@@ -116,8 +106,7 @@ export function PersonCascade({ unit, p }: { unit: string; p: Period }) {
     </div>;
   };
   if (!owners.length) return <Empty>No objectives with an owner yet.</Empty>;
-  return <div><p className="note" style={{ margin: '0 0 8px' }}>By person: each person and what they own, with people reporting to them nested below. “Adds to” shows which objective it feeds.</p>
-    {roots.sort(ord).map(r => <Person key={r.id} pos={r} depth={0} />)}
+  return <div>{roots.sort(ord).map(r => <Person key={r.id} pos={r} depth={0} />)}
     {kr && <KrDrawer id={kr} p={p} onClose={() => setKr(null)} />}</div>;
 }
 export function WeightChip({ w, of }: { w: number; of: string }) { return <span className="wchip" data-tip={`Carries ${fmt(w)}% of ${of}`}><i><b style={{ width: Math.min(100, w) + '%' }} /></i>{fmt(w)}% of {of}</span>; }
@@ -248,7 +237,7 @@ export function StrategyOverview() {
       <div className="tile"><div className="row"><Ring p={orgScore(db, unit, p)} size={46} /><div className="tl">{periodLabel(p)} score</div></div></div>
       <div className="tile" style={{ gridColumn: 'span 2' }}><div className="tl" style={{ marginBottom: 6 }}>Key results — {periodLabel(p)}</div><StatusStack counts={statusCounts(db, krs, p)} /></div>
     </div>
-    <div className="sec-h"><h2>Pillars and goals</h2><Link to="/strategy">See the cascade →</Link></div>
+    <div className="sec-h"><h2>Pillars and goals</h2><Link to="/cascade">See the cascade →</Link></div>
     <div className="pilgrid">{tree.map(({ p: pil, goals }) => <div key={pil.id} className="pilcard">
       <div className="ph"><Ring p={pillarScore(db, pil.id, p)} size={42} /><b>{pil.code} · {pil.name}</b></div>
       {pil.description && <div className="note">{pil.description}</div>}
@@ -273,34 +262,6 @@ function PlanFeeds({ db, unit, p, onKr }: { db: DB; unit: string; p: Period; onK
       {links.map(({ l, k }) => { const s = krState(db, k!, p); const o = byId(db.objectives, k!.objective_id);
         return <tr key={l.kr_id} className="click" onClick={() => onKr(k!.id)}><td><b>{SEC[l.section] || l.section}</b>{l.metric === 'quantity' && <div className="mini">quantity</div>}</td><td className="mini">{(l.line_groups || []).length ? (l.line_groups as string[]).join(', ') : 'All lines'}</td><td>{k!.title}</td><td className="mini">{o?.text}</td><td className="n">{fmt(s.target, 1)}</td><td className="n">{fmt(s.actual, 1)}</td><td><StatePill s={s} /></td></tr>; })}
     </tbody></table></div></section>;
-}
-
-export function GoalsMap() {
-  const { db, unit, line } = useData(); const cmode = useCascadeMode(); const [kr, setKr] = useState<string | null>(null); const [p, setP] = usePeriod(); const [lvl, setLvl] = useState<'all' | 'off'>('all'); const [q, setQ] = useState('');
-  if (!db || !unit) return <Page title="Strategy map"><Empty>No unit selected.</Empty></Page>;
-  const tree = unitGoalsTree(db, unit); const loose = unlinked(db, unit).filter(o => !line || line.objs.has(o.id));
-  const hit = (o: Row): boolean => !q || o.text.toLowerCase().includes(q.toLowerCase()) || krsOf(db, o.id).some(k => k.title.toLowerCase().includes(q.toLowerCase())) || (byId(db.org_units, o.org_unit_id)?.name || '').toLowerCase().includes(q.toLowerCase()) || childObjectives(db, o.id).some(hit);
-  const show = (o: Row) => (lvl === 'all' || (objState(db, o, p).tone === 'bad')) && hit(o) && (!line || line.objs.has(o.id));
-  return <Page title="Strategy map" desc="Pillar → strategic goal → objectives → key results, with progress for the period you choose." help={<>
-    <h3>Reading the map</h3><ul><li><b>Pillar</b> (black band) → the unit's own <b>strategic goal</b> (↗ shows the Group goal it serves) → <b>objectives</b> with their score ring → <b>key results</b>.</li>
-      <li>Every figure is for the period chosen at the top — a month, quarter, half or the year — against that period's target, not the annual total.</li>
-      <li>₿ from the annual plan · ✓ from deliverables · ↳ from the objectives below · ✎ checked in with evidence.</li>
-      <li><b>Status is judged on pace.</b> Halfway through a quarter, a key result at 50% of its quarter target is on track. The rule is set in Settings → Rules.</li></ul></>}>
-    <ViewTabs items={[['/insights/map', 'Strategy map', 'Pillar → goal → objectives → key results, with progress'], ['/insights/alignment', 'Cascade & owners', 'How objectives cascade, who owns each one and how much it contributes']]} />
-    <Cmd right={<><CascadeToggle /><input type="text" placeholder="Search objectives, key results, departments" value={q} onChange={e => setQ(e.target.value)} /><Seg value={lvl} options={[['all', 'All'], ['off', 'Off track only']]} onChange={setLvl} /><PeriodPicker value={p} onChange={setP} /></>} />
-    {cmode !== 'person' && !tree.length && !loose.length && <Empty>No strategy or OKRs loaded for this unit yet.</Empty>}
-    {cmode === 'person' ? <PersonCascade unit={unit} p={p} /> : <>
-    <PlanFeeds db={db} unit={unit} p={p} onKr={setKr} />
-    {tree.filter(({ goals }) => !line || goals.some(g => topObjectives(db, g.id).some(show))).map(({ p: pil, goals }) => <section className="pil" key={pil.id}>
-      <div className="pilh">{pil.code} · {pil.name}<span className="sp" /><small>{pct(pillarScore(db, pil.id, p))}</small></div>
-      {goals.map(g => { const os = topObjectives(db, g.id).filter(show); const gg = byId(db.group_goals, g.group_goal_id); if (line && !os.length) return null;
-        return <div className="goal" key={g.id}><div className="goalh"><Ring p={goalScore(db, g.id, p)} size={34} />{g.code} {g.name}{gg && <span className="gg">↗ Group {gg.code} {gg.name}</span>}</div>
-          {os.map(o => <ObjCard key={o.id} o={o} p={p} onKr={setKr} />)}{!os.length && <p className="note">{lvl === 'off' ? 'Nothing off track.' : 'No objectives yet.'}</p>}</div>; })}
-    </section>)}
-    {loose.length > 0 && <section className="pil"><div className="pilh" style={{ background: 'var(--warn)' }}>Not linked to a goal yet · {loose.length}</div>
-      {loose.filter(show).map(o => <ObjCard key={o.id} o={o} p={p} onKr={setKr} />)}</section>}</>}
-    {kr && <KrDrawer id={kr} p={p} onClose={() => setKr(null)} />}
-  </Page>;
 }
 
 export function GoalsQuarter() {
@@ -366,7 +327,7 @@ export function GroupView() {
   const { byUnit, served } = unitStrategyShares(db);
   const units = db.org_units.filter(u => u.kind === 'unit' && u.active !== false);
   const uname = (id: string) => byId(db.org_units, id)?.name || '';
-  return <Page title="Group view" desc="The Group strategy: pillars, goals, the units serving each goal and how much each contributes." help={<>
+  return <Page title="Unit contribution" desc="How much each unit carries of the Group strategy: the weight of every pillar, goal and unit." help={<>
     <p><b>How the weights work.</b> Each pillar has a share of the Group strategy. The goals in a pillar share that pillar (100%). The units serving a goal share that goal (100%). A weight left empty takes an equal share of what is left. Scores roll up with these weights.</p>
     <p><b>Suggested shares</b> come from the work each unit planned for the goal: 2 points per objective and 1 per key result under the unit goals that serve it, at every cascade level; business units count 1.5× on growth, revenue, profit, capital, market and customer goals. Review and apply them, or type your own.</p>
     <p><b>Contribution to the Group strategy</b> = pillar share × goal share × unit share of the goal, added over the goals a unit serves.</p></>}>
@@ -387,7 +348,7 @@ export function GroupView() {
             <span style={{ width: 90 }}><Bar p={gScore(g)} /></span></div>
           {isOpen && <div className="gvbody">{us.length > 1 && <WeightSplit label="Units serving it" parts={us.map(([uid, v]) => ({ name: uname(uid), w: v }))} />}
             {us.map(([uid, v]) => { const mine = db.unit_goals.filter(u => u.group_goal_id === g.id && u.unit_id === uid); const val = mine.every(u => u.contribution != null) ? mine.reduce((a, u) => a + Number(u.contribution), 0) : null; const sgu = sg?.find(x => x.uid === uid);
-              return <div key={uid} className="gvunit"><span style={{ width: 210 }}><Link to="/strategy" onClick={() => setUnit(uid)}><b>{uname(uid)}</b></Link><div className="mini">{byId(db.org_units, uid)?.unit_type === 'business' ? 'Business unit' : 'Corporate function'}</div></span>
+              return <div key={uid} className="gvunit"><span style={{ width: 210 }}><Link to="/cascade?view=strategy" onClick={() => setUnit(uid)}><b>{uname(uid)}</b></Link><div className="mini">{byId(db.org_units, uid)?.unit_type === 'business' ? 'Business unit' : 'Corporate function'}</div></span>
                 <span style={{ flex: 1 }}>{mine.map(u => <div key={u.id} className="mini">{u.name}{!u.link_confirmed && <> <Pill tone="warn">to confirm</Pill></>} · score {pct(goalScore(db, u.id, p))}</div>)}</span>
                 {edit && <NumIn w={60} value={val == null ? null : Math.round(val * 100) / 100} onChange={x => setUnitShare(g, uid, x)} />}<b style={{ width: 52, textAlign: 'right' }}>{Math.round(v)}%</b>
                 {sgu && <span className="sugg" data-tip={sgu.why}>suggested {sgu.share}%</span>}</div>; })}
@@ -400,7 +361,7 @@ export function GroupView() {
         {['Business units', 'Corporate functions'].map(c => { const rows = units.filter(u => (u.unit_type === 'business' ? 'Business units' : 'Corporate functions') === c).map(u => ({ u, v: served ? (byUnit.get(u.id) || 0) * 100 / served : 0, n: new Set(db.unit_goals.filter(g => g.unit_id === u.id && g.group_goal_id).map(g => g.group_goal_id)).size })).sort((a, b) => b.v - a.v);
           const tot = rows.reduce((a, r) => a + r.v, 0);
           return [<tr key={c} className="g"><td colSpan={3}><b>{c}</b></td><td className="n"><b>{fmt(tot, 1)}%</b></td><td /></tr>,
-            ...rows.map(({ u, v, n }) => <tr key={u.id}><td className="ind"><Link to="/strategy" onClick={() => setUnit(u.id)}>{u.name}</Link></td>
+            ...rows.map(({ u, v, n }) => <tr key={u.id}><td className="ind"><Link to="/cascade?view=strategy" onClick={() => setUnit(u.id)}>{u.name}</Link></td>
               <td>{edit ? <select value={u.unit_type || 'function'} onChange={e => save(() => sb.from('org_units').update({ unit_type: e.target.value }).eq('id', u.id), ['org_units'], 'Category saved')}><option value="business">Business unit</option><option value="function">Corporate function</option></select> : u.unit_type === 'business' ? 'Business unit' : 'Corporate function'}</td>
               <td className="n">{n || '—'}</td><td className="n">{v ? fmt(v, 1) + '%' : '—'}</td><td><span className="cbar"><i style={{ width: v + '%' }} /></span></td></tr>)]; })}
         <tr className="g"><td colSpan={3}><b>Total</b></td><td className="n"><b>{served ? '100%' : '—'}</b></td><td /></tr>

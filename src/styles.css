@@ -531,3 +531,14 @@ body:has(.savebar) .help-fab{bottom:calc(84px + env(safe-area-inset-bottom,0px))
 .g2 label.f select, .g3 label.f select, .g2 label.f input, .g3 label.f input { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
 /* the main action stays visible on the yellow page header */
 :root:not([data-theme="dark"]) .hdr .btn.pri { background: #2b2208; border-color: #2b2208; color: #fff; }
+
+/* organisation diagram */
+.orgbox{overflow:auto;border:1px solid var(--line);border-radius:14px;background:var(--panel);padding:20px;height:min(68vh,760px)}
+.orgin{position:relative;transform-origin:0 0}
+.orgin svg{position:absolute;inset:0;pointer-events:none}.orgin path{fill:none;stroke:var(--line2);stroke-width:2}
+.onode{position:absolute;box-sizing:border-box;background:var(--panel);border:1px solid var(--line2);border-top:4px solid var(--accent);border-radius:10px;padding:7px 26px 7px 11px;cursor:pointer;user-select:none;display:flex;flex-direction:column;gap:1px;box-shadow:var(--shadow)}
+.onode.group,.onode.unit{background:var(--chip)}.onode.division{border-top-color:var(--line2)}.onode.person{border-top-color:var(--line2)}.onode.person.lead{border-top-color:var(--accent)}
+.onode small{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.onode b{font-size:13.5px;line-height:1.2;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}.onode>span{font-size:11.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.onode.nohead{border-style:dashed;border-top-style:solid;border-top-color:var(--bad)}.onode.nohead>span{color:var(--bad)}
+.onode:hover,.onode:focus-visible{border-color:var(--accent);box-shadow:var(--shadow2)}.onode.hit{outline:3px solid var(--accent);outline-offset:1px}.onode.over{outline:3px solid var(--good);outline-offset:2px}.onode.dragging{z-index:5;opacity:.85;cursor:grabbing;box-shadow:var(--shadow2)}
+.otog{position:absolute;right:5px;top:5px;min-width:20px;height:20px;padding:0 4px;border:1px solid var(--line2);border-radius:6px;background:var(--panel);color:var(--ink);font-size:11.5px;line-height:1;cursor:pointer}
