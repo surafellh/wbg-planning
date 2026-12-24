@@ -48,7 +48,7 @@ create or replace function flow_on(k text default null) returns boolean language
 $$ select coalesce((select (value->>'on')::boolean and (k is null or coalesce((value->>k)::boolean, true)) from app_settings where key = 'approval_flow'), false) $$;
 create or replace function _head_rank(r text) returns int language sql immutable as
 $$ select coalesce(array_position(array['unit_head', 'executive', 'group_strategy', 'super_admin', 'dept_head', 'planning_head', 'finance', 'div_head'], r), 99) $$;
-/* The nearest person above who can sign in: the person they report to, otherwise the head of their division, department, unit. Null = Group Strategy decides. */
+/* The nearest person above who can sign in: the person they report to, otherwise the head of their division, department, unit, then the unit's planning head. Null = Group Strategy decides. */
 create or replace function approver_of(pid uuid) returns uuid language plpgsql stable security definer set search_path to 'public' as $$
 declare p positions; b positions; c positions; o org_units; r uuid; n int := 0;
 begin
@@ -60,6 +60,8 @@ begin
     select h.id into r from positions h where h.org_unit_id = o.id and h.level <> 'employee' and h.id <> pid and h.id <> b.id and h.status <> 'Archived' and h.user_id is not null and h.user_id is distinct from p.user_id
       and (o.id <> b.org_unit_id or b.level = 'employee' or _head_rank(h.role) < _head_rank(b.role)) and (o.kind in ('unit', 'group') or h.role not in ('super_admin', 'group_strategy', 'executive'))
       order by _head_rank(h.role), h.sort, h.id limit 1;
+    -- the unit head cannot sign in yet: the unit's planning head stands in
+    if r is null and o.kind = 'unit' and p.role <> 'unit_head' then select h.id into r from positions h where h.unit_id = o.id and h.role = 'planning_head' and h.id <> pid and h.status <> 'Archived' and h.user_id is not null and h.user_id is distinct from p.user_id order by h.sort, h.id limit 1; end if;
     if r is not null then return r; end if; select * into o from org_units where id = o.parent_id; end loop;
   return null; end $$;
 
