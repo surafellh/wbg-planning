@@ -5,7 +5,7 @@ import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useData, useSave, byId, ROLE_NAME, CAPS, type Row } from '../lib/data';
 import { sb, SPACE } from '../lib/supabase';
 import { Page, NumIn, Pill, Modal } from '../lib/ui';
-import { WaitingList } from './PlacePeople';
+import { WaitingList, sameName } from './PlacePeople';
 
 /** How objective scores roll up and how a person's result is built — per level. */
 export function ScoringRules() {
@@ -121,6 +121,7 @@ export function SettingsPeople() {
       <label className="f">Linked sign-in<select value={ed.user_id || ''} onChange={e => setEd({ ...ed, user_id: e.target.value || null })}><option value="">— not linked —</option>{db.profiles.map(p => <option key={p.id} value={p.id}>{p.email}{p.full_name ? ' · ' + p.full_name : ''}</option>)}</select></label>
       <div className="row end"><button className="btn" onClick={() => setEd(null)}>Cancel</button><button className="btn pri" disabled={!ed.title?.trim()} onClick={async () => {
         const row = { title: ed.title.trim(), holder_name: ed.holder_name || null, org_unit_id: ed.org_unit_id, unit_id: ed.unit_id, role: ed.role, level: ed.level, email: ed.email?.trim() || null, status: ed.status, user_id: ed.user_id || null };
+        const tw = ed.id ? [] : sameName(db, ed.holder_name || ''); if (tw.length && !confirm(`${tw[0].holder_name} is already listed (${tw[0].title}, ${byId(db.org_units, tw[0].org_unit_id)?.name}). To give them access, cancel and add the email to that seat.\n\nCreate a second person anyway?`)) return;
         if (await save(() => ed.id ? sb.from('positions').update(row).eq('id', ed.id) : sb.from('positions').insert(row), ['positions'], 'Position saved')) setEd(null); }}>Save</button></div>
     </Modal>}
   </Page>;
