@@ -8,7 +8,7 @@ export const TABLES = ['org_units', 'positions', 'profiles', 'app_settings', 'gr
 const ORDER: Record<string, string> = { app_settings: 'key', cash_values: 'item_id', funds: 'unit_id', need_priority: 'unit_id', plan_status: 'unit_id', kr_targets: 'kr_id', kpi_values: 'kpi_id', kr_plan_links: 'kr_id', kr_month_targets: 'kr_id', strategy_statements: 'unit_id', cash_actual: 'unit_id', cash_weekly: 'unit_id', fund_months: 'unit_id', need_plan: 'unit_id', pmo_progress: 'project_id', project_phases: 'sort', deliverable_files: 'created_at', activity_evidence: 'created_at', activity_notes: 'updated_at', pillar_focus: 'unit_id', unit_size: 'unit_id', risks: 'code', risk_reviews: 'created_at' };
 export type Row = Record<string, any>;
 /** Tables added by later migrations: loaded when present, empty (and listed in db.missing) when the migration is not applied yet. */
-export const OPTIONAL_TABLES = ['ontime_tasks', 'ontime_submissions', 'tracker_task_links', 'position_history'] as const;
+export const OPTIONAL_TABLES = ['ontime_tasks', 'ontime_submissions', 'tracker_task_links', 'position_history', 'plan_changes'] as const;
 export type DB = { [K in (typeof TABLES)[number]]: Row[] } & { [K in (typeof OPTIONAL_TABLES)[number]]: Row[] } & { settings: Record<string, any>; cache: Map<string, any>; positions_all: Row[]; missing: string[] };
 
 export type Role = 'super_admin' | 'group_strategy' | 'executive' | 'unit_head' | 'planning_head' | 'finance' | 'dept_head' | 'div_head' | 'employee' | 'none';
@@ -78,12 +78,13 @@ export function DataProvider({ user, children }: { user: any; children: ReactNod
   useEffect(() => { (async () => { await sb.rpc('claim_positions'); await reload(); })(); }, [reload]);
 
   const myPositions = useMemo(() => (db?.positions || []).filter(p => p.user_id === user.id), [db, user]);
-  const realRole: Role = useMemo(() => { for (const r of RANK) if (myPositions.some(p => p.role === r)) return r; return 'none'; }, [myPositions]);
+  const realRole: Role = useMemo(() => { if (myPositions.some(p => p.group_access) && !myPositions.some(p => p.role === 'super_admin')) return 'group_strategy'; for (const r of RANK) if (myPositions.some(p => p.role === r)) return r; return 'none'; }, [myPositions]);
   const me = useMemo(() => {
     if (viewAs && db && (realRole === 'super_admin' || realRole === 'group_strategy')) return db.positions.find(p => p.id === viewAs) || null;
     return [...myPositions].sort((a, b) => RANK.indexOf(a.role) - RANK.indexOf(b.role))[0] || null;
   }, [viewAs, db, myPositions, realRole]);
-  const role: Role = (me?.role as Role) || 'none';
+  // Group Strategy access can be added to someone's own role: they stay head of their department and also see and change every unit
+  const role: Role = me?.group_access && me.role !== 'super_admin' ? 'group_strategy' : (me?.role as Role) || 'none';
   const planner = !!me?.plans_for_unit;
   const can = useCallback((cap: string) => (CAPS[cap] || []).includes(role) || (planner && (cap === 'editPlan' || cap === 'editOKR')), [role, planner]);
 
@@ -153,7 +154,7 @@ export function moduleOn(db: DB | null, k: string) { const m = db?.settings.modu
 export type Scope = 'none' | 'unit' | 'group';
 const isHr = (db: DB, id: string) => /(^|[^a-z])(hr|human)([^a-z]|$)/i.test(db.org_units.find(o => o.id === id)?.name || '');
 export function scopeOf(db: DB, p: Row | null | undefined): Scope {
-  if (!p || p.status === 'Archived') return 'none'; if (['super_admin', 'group_strategy'].includes(p.role)) return 'group'; if (p.structure_scope) return p.structure_scope;
+  if (!p || p.status === 'Archived') return 'none'; if (['super_admin', 'group_strategy'].includes(p.role) || p.group_access) return 'group'; if (p.structure_scope) return p.structure_scope;
   if (p.role === 'unit_head' && isHr(db, p.unit_id)) return 'group'; if (['dept_head', 'planning_head'].includes(p.role) && isHr(db, p.unit_id) && isHr(db, p.org_unit_id)) return 'group';
   if (['unit_head', 'planning_head'].includes(p.role)) return 'unit'; return ['dept_head', 'div_head'].includes(p.role) && isHr(db, p.org_unit_id) ? 'unit' : 'none';
 }

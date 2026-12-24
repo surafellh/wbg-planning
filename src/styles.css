@@ -553,3 +553,5 @@ body:has(.savebar) .help-fab{bottom:calc(84px + env(safe-area-inset-bottom,0px))
 .pchip b{display:block;font-size:12.5px;line-height:1.25}.pchip small{display:block;font-size:11px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pname{all:unset;cursor:pointer;min-width:0}.pname:focus-visible{outline:2px solid var(--accent);border-radius:4px}
 .dot{width:9px;height:9px;border-radius:50%;background:var(--line2)}.dot.good{background:var(--good)}.dot.warn{background:var(--accent)}
 @media(max-width:800px){.place{grid-template-columns:1fr}.ptray{position:static}}
+
+input:disabled,select:disabled{opacity:.55;cursor:not-allowed;background:var(--sunk)}

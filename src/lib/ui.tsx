@@ -34,9 +34,9 @@ export function printNow(only?: 'overlay') {
   const done = () => { document.body.classList.remove('print-zone'); zone?.remove(); window.removeEventListener('afterprint', done); };
   window.addEventListener('afterprint', done); setTimeout(() => window.print(), 50);
 }
-const PrintBtn = ({ only, sm }: { only?: 'overlay'; sm?: boolean }) => <button className={'btn noprint' + (sm ? ' sm' : '')} title="Print, or choose “Save as PDF” as the printer" onClick={() => printNow(only)}>⎙ Print / PDF</button>;
+export const PrintBtn = ({ only, sm }: { only?: 'overlay'; sm?: boolean }) => <button className={'btn noprint' + (sm ? ' sm' : '')} title="Print, or choose “Save as PDF” as the printer" onClick={() => printNow(only)}>⎙ Print / PDF</button>;
 /** Header that only appears on paper: what this is, for which unit, when and by whom it was printed. */
-function PrintHead({ title }: { title: string }) {
+export function PrintHead({ title }: { title: string }) {
   const { db, unit, me } = useData();
   const u = db?.org_units.find(x => x.id === unit)?.name;
   let per = ''; try { const p = JSON.parse(localStorage.getItem('wbg.period') || 'null'); if (p?.t) per = periodLabel(p); } catch { /* ignore */ }

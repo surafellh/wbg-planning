@@ -8,6 +8,7 @@ import { isPlanActivity, ownersOf, ownerAt, monthState, krsOf, krState, currentP
 import { HowItWorks, Pill, Modal, Empty, Ring, Bar, NumIn, StatePill } from '../../lib/ui';
 import { AcceptForm, teamOf, WeekReview, MyWeekCompact } from '../Work';
 import { PersonDrawer } from '../Performance';
+import { MyRequests, ToDecide, flowOn, toDecide } from './Approvals';
 import { weeksOfMonth } from './Plan';
 import { StatusBar } from '../OkrPlan';
 
@@ -57,6 +58,8 @@ function ForMe() {
   const fb = db.week_reviews.filter(r => r.position_id === me.id && r.feedback_at).sort((a, b) => b.feedback_at.localeCompare(a.feedback_at)).slice(0, 5);
   const notes = db.notifications.filter(n => n.user_id === me.user_id).sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).slice(0, 15);
   return <div>
+    <ToDecide />
+    <MyRequests always />
     {sc && <Link to="/me" className="lbanner">Your Q{q} scorecard is ready — review and agree →</Link>}
     {returned.length > 0 && <section className="lsec"><h3>{t('deliverable', true)} returned to you · {returned.length}</h3>{returned.map(d => <div key={d.id} className="lcard row"><span style={{ flex: 1 }}><b>{d.title}</b><div className="mini">{d.feedback || 'See the feedback'}</div></span><Link className="btn sm pri" to="/record?tab=deliverables">Fix & deliver again</Link></div>)}</section>}
     {fb.length > 0 && <section className="lsec"><h3>Feedback on your weeks</h3>{fb.map(r => <div key={r.id} className="lcard"><b>{weekLabel(new Date(r.week_start + 'T00:00:00Z'))}</b> {r.rating ? '★'.repeat(r.rating) : ''}<div className="mini">{r.feedback}</div></div>)}</section>}
@@ -81,7 +84,7 @@ export function Inbox({ embedded }: { embedded?: boolean }) {
   const rescopes = can('approve') ? db.rescopes.filter(r => r.status === 'Submitted') : [];
   const fwReq = can('finalApprove') && db.settings.framework_request?.status === 'Pending' ? 1 : 0;
   const claims = can('settings') ? db.position_claims.filter(c => c.status === 'Pending') : [];
-  const total = objs.length + dels.length + weeks.length + discuss.length + stuck.length + proposed.length + rescopes.length + fwReq + claims.length;
+  const chg = toDecide(db, me, role); const total = chg.mine.length + objs.length + dels.length + weeks.length + discuss.length + stuck.length + proposed.length + rescopes.length + fwReq + claims.length;
   async function decideObj(o: Row, ok: boolean) {
     const n = note[o.id]?.trim() || null; if (!ok && !n) { alert('Write a short note so they know what to change.'); return; }
     if (await save(() => sb.from('objectives').update({ status: ok ? 'Approved' : 'Returned', approved_by: ok ? user.id : null, approved_at: ok ? new Date().toISOString() : null, review_note: n }).eq('id', o.id), ['objectives'], ok ? 'Approved' : 'Returned'))
@@ -89,6 +92,8 @@ export function Inbox({ embedded }: { embedded?: boolean }) {
   }
   return <div className={embedded ? '' : 'light'}>
     <p className="note" style={{ marginBottom: 10 }}>{total ? `${total} things waiting for you` : 'Nothing waiting — all clear.'}</p>
+    <ToDecide />
+    <MyRequests always />
     {objs.length > 0 && <section className="lsec"><h3>{t('objective', true)} to approve · {objs.length}</h3>{objs.map(o => <div key={o.id} className="lcard stack">
       <div className="row"><b style={{ flex: 1 }}>{o.text}</b><span className="note">{posName(db, o.owner_position_id)}</span></div>
       <ul className="mini" style={{ margin: 0 }}>{krsOf(db, o.id).map(k => <li key={k.id}>{k.title} — target {fmt(Number(k.year_target), 1)} {k.uom === 'done' ? '' : k.uom || ''}</li>)}</ul>
@@ -106,7 +111,7 @@ export function Inbox({ embedded }: { embedded?: boolean }) {
     {discuss.length > 0 && <section className="lsec"><h3>Scorecards to discuss · {discuss.length}</h3>{discuss.map(s => <div key={s.id} className="lcard row"><span style={{ flex: 1 }}><b>{posName(db, s.position_id)}</b><div className="mini">Q{s.quarter} · “{s.person_note}”</div></span><button className="btn sm" onClick={() => setSce(s)}>Adjust</button><button className="btn sm pri" onClick={async () => { if (await save(() => sb.from('scorecards').update({ status: 'Proposed', proposed_at: new Date().toISOString() }).eq('id', s.id), ['scorecards'], 'Sent again')) await notifyPositions(db, [s.position_id], 'scorecard', `Your Q${s.quarter} scorecard was updated — please agree`, '/me'); }}>Send again</button></div>)}</section>}
     {noCard.length > 0 && <section className="lsec"><h3>Q{q} scorecards not prepared · {noCard.length}</h3><div className="lcard"><p className="note">A scorecard lists the deliverables and {t('key_result', true).toLowerCase()} a person is measured on this quarter. Prepare it from what is already planned; they agree or ask to discuss.</p>
       <div className="row" style={{ flexWrap: 'wrap' }}>{noCard.slice(0, 30).map(p => <button key={p.id} className="btn sm" onClick={async () => { const r = await proposeScorecard(db, p, q, user.id); if (r.error) alert(r.error); else await save(() => Promise.resolve({ error: null }) as any, ['scorecards', 'scorecard_items'], `Scorecard sent to ${p.holder_name}`); }}>{p.holder_name}</button>)}</div></div></section>}
-    {!total && !noCard.length && <Empty>All clear.</Empty>}
+    {!total && !chg.rest.length && !noCard.length && <Empty>All clear.</Empty>}
     {acc && <Modal title="Review deliverable" onClose={() => setAcc(null)}><AcceptForm d={acc} onDone={() => setAcc(null)} /></Modal>}
     {rev && <Modal title={`${posName(db, rev.position_id)} · ${weekLabel(new Date(rev.week_start + 'T00:00:00Z'))}`} onClose={() => setRev(null)} wide><MyWeekCompact who={byId(db.positions, rev.position_id)!} wk={rev.week_start} /><WeekReview me={byId(db.positions, rev.position_id)!} wk={rev.week_start} mine={false} /></Modal>}
     {sce && <ScorecardEditor sc={sce} onClose={() => setSce(null)} />}
@@ -150,6 +155,9 @@ function cycleSteps(db: DB, me: Row, role: string, t: (k: string, pl?: boolean) 
       out.push({ label: `Record your ${MONTHS[m - 1]} results`, done: n === due.length, detail: n === due.length ? 'All recorded' : `${due.length - n} of ${due.length} still empty${st === 'closed' ? ', counted as zero until recorded' : ''}`, to: `/activities?m=${m}` }); }
     const loose = mine.filter(a => a.owner_position_id === me.id && !a.key_result_id).length; if (loose) out.push({ label: `Link your activities to a ${t('key_result').toLowerCase()}`, done: false, detail: `${loose} not linked: they count for you but not for your department`, to: '/activities' });
   }
+  { const w = toDecide(db, me, role).mine.length; if (w) out.push({ label: 'Approve what your people sent', done: false, detail: `${w} results and plan changes waiting for you`, to: '/inbox', who: 'Head' });
+    const back = db.plan_changes.filter(c => c.position_id === me.id && c.status === 'Returned' && c.kind !== 'result').length; if (back && flowOn(db, 'plan')) out.push({ label: 'Answer returned plan changes', done: false, detail: `${back} came back with a note`, to: '/inbox' }); }
+  { const nd = W.structure === 'none' ? 0 : db.positions.filter(x => x.wants_org && (W.structure === 'group' || x.unit_id === me.unit_id)).length; if (nd) out.push({ label: 'Create departments people asked for', done: false, detail: `${nd} waiting`, to: '/studio/team?tab=structure&place=1', who: 'Head' }); }
   if (role !== 'employee') {
     const team = teamOf(db, me, ['unit_head', 'planning_head', 'super_admin', 'group_strategy', 'executive'].includes(role)).filter(x => x.id !== me.id && x.holder_name); const lm = Math.max(1, cm - 1);
     const has = team.filter(x => acts.some(a => a.owner_position_id === x.id && planned(a, lm))); const ok = has.filter(x => acts.filter(a => a.owner_position_id === x.id && planned(a, lm)).every(a => rec(a, lm)));
