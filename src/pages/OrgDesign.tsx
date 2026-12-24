@@ -6,7 +6,7 @@ import { useData, useSave, byId, managerOf, isVacant, ROLE_NAME, rolesFor, scope
 import { sb } from '../lib/supabase';
 import { Drawer, Modal, Pill, Seg, Empty } from '../lib/ui';
 import { personResult, currentPeriod, orgScore, pct } from '../lib/calc';
-import { PlacePeople } from './PlacePeople';
+import { PlacePeople, sameName } from './PlacePeople';
 import { DeptModal, MergeModal, MovePerson, needsUpdate, saveDept } from './Departments';
 
 const LEADS = ['unit_head', 'dept_head', 'div_head', 'planning_head', 'finance'];
@@ -153,13 +153,14 @@ function PersonPanel({ p, admin, onClose, onOrg, onEdit, onMove }: { p: Row; adm
 
 /** Add or edit one person: who, where, what they do, who they report to and how they get in. */
 function PersonModal({ ed, setEd }: { ed: Row; setEd: (r: Row | null) => void }) {
-  const { db, role, me } = useData(); const Win = useWindows(); const save = useSave(); const [warn, setWarn] = useState(''); if (!db) return null;
+  const { db, role, me } = useData(); const Win = useWindows(); const save = useSave(); const [warn, setWarn] = useState(''); const [other, setOther] = useState(false); if (!db) return null; const twins = ed.id ? [] : sameName(db, ed.holder_name || '');
   const units = db.org_units.filter(o => o.kind === 'unit' && o.active !== false && (Win.structure === 'group' || o.id === me?.unit_id)); const locked = !!ed.id && !!byId(db.positions, ed.id)?.user_id && !Win.studioAdmin; const uid = ed.unit_id; const orgs = db.org_units.filter(o => (o.unit_id === uid || o.id === uid) && o.active !== false); const old = ed.id ? byId(db.positions, ed.id) : null; const moved = !!old && old.org_unit_id !== ed.org_unit_id;
   const bosses = db.positions.filter(p => p.holder_name && p.id !== ed.id && (p.unit_id === uid || GROUP.includes(p.role))).sort((a, b) => a.holder_name.localeCompare(b.holder_name)); const em = String(ed.email || '').trim().toLowerCase(); const dup = em && (db.positions_all || db.positions).find(p => p.id !== ed.id && p.status !== 'Archived' && String(p.email || '').toLowerCase() === em);
   const go = async () => { if (em && !/^\S+@\S+\.\S+$/.test(em)) return setWarn('That email does not look right.'); if (dup) return setWarn(`${dup.holder_name || dup.title} already has that email. Open their name and move them instead.`);
     if (await save(() => savePerson({ ...ed, title_raw: undefined, email: em || null }), ['positions'], ed.id ? 'Saved' : em ? 'Added. They get in when they open Planning from the tracker with that email' : 'Added')) setEd(null); };
   return <Modal title={ed.id ? `Edit ${old?.holder_name || 'person'}` : 'Add a person'} onClose={() => setEd(null)}>
     <div className="g2"><label className="f">Full name<input type="text" autoFocus value={ed.holder_name || ''} onChange={e => setEd({ ...ed, holder_name: e.target.value })} /></label><label className="f">Job title<input type="text" value={ed.title || ''} placeholder="e.g. Operations head" onChange={e => setEd({ ...ed, title: e.target.value })} /></label></div>
+    {twins.length > 0 && <div className="banner warn"><b>Already listed?</b>{twins.map(t => <div key={t.id} className="row" style={{ marginTop: 4 }}><span style={{ flex: 1 }}>{t.holder_name} · {t.title} · {byId(db.org_units, t.org_unit_id)?.name}</span>{(Win.structure === 'group' || t.unit_id === me?.unit_id) && <button className="btn sm" onClick={() => { setWarn(''); setEd({ ...t, title: t.title_raw ?? t.title, email: t.email || ed.email }); }}>Use this one</button>}</div>)}<label className="row mini" style={{ gap: 6, marginTop: 6 }}><input type="checkbox" checked={other} onChange={e => setOther(e.target.checked)} />This is a different person</label></div>}
     <div className="g2"><label className="f">Unit<select value={uid} onChange={e => setEd({ ...ed, unit_id: e.target.value, org_unit_id: e.target.value, reports_to_position_id: null })}>{units.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
       <label className="f">Department<select value={ed.org_unit_id} onChange={e => setEd({ ...ed, org_unit_id: e.target.value })}>{orgs.map(o => <option key={o.id} value={o.id}>{o.id === uid ? `${o.name} (directly under the unit)` : o.name}</option>)}</select></label></div>
     <div className="g2"><label className="f">Role in the app<select value={ed.role} onChange={e => setEd({ ...ed, role: e.target.value })}>{rolesFor('', Win.structure).concat(GROUP.includes(ed.role) ? [ed.role] : []).map(r => <option key={r} value={r}>{ROLE_NAME[r as keyof typeof ROLE_NAME]}</option>)}</select></label>
@@ -168,6 +169,6 @@ function PersonModal({ ed, setEd }: { ed: Row; setEd: (r: Row | null) => void })
     {ed.role !== 'employee' && ed.org_unit_id === uid && ed.role !== 'unit_head' && <p className="banner warn">A {ROLE_NAME[ed.role as keyof typeof ROLE_NAME].toLowerCase()} normally sits in a department. Placed directly under the unit, nobody is shown under them.</p>}
     {moved && <p className="banner">This corrects a department that was recorded wrongly: the whole year moves with them. If they changed department during the year, use Transfer instead.</p>}
     {warn && <p className="banner warn">{warn}</p>}
-    <div className="row end"><button className="btn" onClick={() => setEd(null)}>Cancel</button><button className="btn pri" disabled={!String(ed.holder_name || '').trim()} onClick={go}>{ed.id ? 'Save' : 'Add'}</button></div>
+    <div className="row end"><button className="btn" onClick={() => setEd(null)}>Cancel</button><button className="btn pri" disabled={!String(ed.holder_name || '').trim() || (twins.length > 0 && !other)} onClick={go}>{ed.id ? 'Save' : 'Add'}</button></div>
   </Modal>;
 }
