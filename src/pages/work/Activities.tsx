@@ -5,6 +5,7 @@ import { sb } from '../../lib/supabase';
 import { MONTHS, CAL, curMonth, fmt, pct, activityIn, activityDue, activityProgress, dueMonths, isPlanActivity, monthState, ownerAt, ownersOf, avg, type Period } from '../../lib/calc';
 import { Page, Seg, Pill, Bar, Tile, Empty, UnitPicker } from '../../lib/ui';
 import { ActivityEvidence, ActivityNote } from '../../lib/files';
+import { PlanExcel } from '../studio/PlanExcel';
 import { ActivityModal } from '../studio/ActivityPlan';
 
 const tone = (p: number | null) => p == null ? 'none' : p >= 0.9 ? 'good' : p >= 0.6 ? 'warn' : 'bad';
@@ -21,7 +22,7 @@ export function ActivityProgress() {
   const [view, setView] = useState<'month' | 'ytd'>('month');
   const [m, setM] = useState<number>(() => Number(sp.get('m')) || curMonth());
   const [open, setOpen] = useState<string | null>(null);
-  const [q, setQ] = useState(''); const [edit, setEdit] = useState<Row | null>(null); const adding = sp.get('add') === '1';
+  const [q, setQ] = useState(''); const [edit, setEdit] = useState<Row | null>(null); const [xl, setXl] = useState(false); const adding = sp.get('add') === '1';
   const people = useMemo(() => !db || !me ? [] : scope === 'me' || !lead ? [me] : db.positions.filter(p => vis.has(p.id) && p.holder_name), [db, me, scope, lead, vis]);
   if (!db) return null;
   if (!me) return <Page title="Activities"><Empty>Your sign-in is not linked to a position yet.</Empty></Page>;
@@ -53,7 +54,7 @@ export function ActivityProgress() {
   const future = m > curMonth();
   const when = view === 'month' ? MONTHS[m - 1] : `Jul–${MONTHS[m - 1]}`;
   return <Page title="Activities" desc="What you planned for each month and what you achieved. This is what your result, and your department's, are made from."
-    actions={W.on('fn.add_activity') ? <button className="btn pri" onClick={() => setEdit(blank)}>+ Activity</button> : undefined}
+    actions={W.on('fn.add_activity') ? <><button className="btn" onClick={() => setXl(true)}>Excel template</button><button className="btn pri" onClick={() => setEdit(blank)}>+ Activity</button></> : undefined}
     help={<><p><b>This month</b> lists only the activities planned (or recorded) in the month you pick, with that month's plan and achievement. <b>Year to date</b> adds up everything planned from July to that month, so an activity planned only in July still appears in September with its July result.</p>
       <p><b>Recording achievement:</b> open an activity (click its row) and type what was achieved in the month, or use the box in the <i>Achieved</i> column in the month view. The owner of the activity and the unit's planners can record it. A month that has not started cannot be recorded.</p>
       <p><b>Who can see what:</b> team members see only their own activities. Department and division heads see their own organisation and everything below it. Unit heads and planning heads see their whole unit. Group Strategy, system admin and top management can pick any unit. Nobody sees another unit.</p>
@@ -74,7 +75,7 @@ export function ActivityProgress() {
       <Tile v={reported.length} label="With achievement recorded" sub={acts.length ? pct(reported.length / acts.length) : undefined} />
       <Tile v={due.filter(a => (activityDue(a, per).pct ?? 0) < 0.6).length} label="Behind (below 60%)" tone="bad" />
     </div>
-    {!acts.length ? <Empty>{mine.length ? `Nothing planned ${view === 'month' ? 'in ' + MONTHS[m - 1] : 'up to ' + MONTHS[m - 1]}.` : `No activities ${scope === 'me' ? 'are assigned to you' : 'for your team'} yet. ${W.on('fn.add_activity') && scope === 'me' ? 'Use + Activity to add what you will do and be measured on it.' : ''}`}</Empty> :
+    {!acts.length ? <Empty>{mine.length ? `Nothing planned ${view === 'month' ? 'in ' + MONTHS[m - 1] : 'up to ' + MONTHS[m - 1]}.` : `No activities ${scope === 'me' ? 'are assigned to you' : 'for your team'} yet. ${W.on('fn.add_activity') && scope === 'me' ? 'Use + Activity to add what you will do, or fill in the Excel template: your key results are already in it.' : ''}`}</Empty> :
     <div className="tw"><table className="t"><thead><tr><th>Activity</th>{scope === 'team' && <th>Owner</th>}<th>Unit of measure</th><th>Method</th><th className="n">Planned</th><th className="n">Achieved</th><th style={{ width: 160 }}>Achievement</th></tr></thead>
       <tbody>{list.map(g => <Fragment key={g.k?.id || 'none'}>
         <tr className="g"><td colSpan={cols}><b>{g.k ? g.k.title : 'Not linked to a key result'}</b>{g.o && <div className="mini">{g.o.text}</div>}
@@ -102,6 +103,7 @@ export function ActivityProgress() {
               {canRecord(a) && <div className="mini">Type the achievement for a month and press Enter or leave the box. Months that have not started yet cannot be recorded. <b>Evidence:</b> add one file (max 5 MB) for each planned month; to replace it, remove it and add another.</div>}</td></tr>}
           </Fragment>; })}
       </Fragment>)}</tbody></table></div>}
+    {xl && <PlanExcel onClose={() => setXl(false)} />}
     {(edit || (adding && W.on('fn.add_activity'))) && <ActivityModal init={edit || blank} onClose={() => { setEdit(null); if (adding) setSp({}, { replace: true }); }} />}
   </Page>;
 }
