@@ -13,6 +13,7 @@ import { teamOf } from './pages/Work';
 import { ActivityProgress } from './pages/work/Activities';
 import { LoadMyUnit } from './pages/studio/LoadMyUnit';
 import { NewObjective } from './pages/work/MyGoals';
+import { toDecide } from './pages/work/Approvals';
 import { InboxPage, Today } from './pages/work/Inbox';
 import { PlanPage } from './pages/work/Plan';
 import { RecordPage } from './pages/work/Record';
@@ -78,10 +79,10 @@ function useNavItems(win: Win): { label?: string; fold?: boolean; items: Item[] 
     if (!db || !me) return [];
     if (win === 'work') {
       const lead = role !== 'employee'; const team = lead ? teamOf(db, me, ['unit_head', 'planning_head', 'super_admin', 'group_strategy', 'executive'].includes(role)).filter(x => x.id !== me.id) : []; const ids = new Set(team.map(x => x.id));
-      const inbox = db.objectives.filter(o => o.status === 'Submitted' && ids.has(o.owner_position_id)).length + db.deliverables.filter(d => d.status === 'done' && ids.has(d.owner_position_id)).length + db.week_reviews.filter(r => ids.has(r.position_id) && r.submitted_at && !r.feedback_at).length + db.scorecards.filter(s => ids.has(s.position_id) && s.status === 'Discuss').length;
+      const inbox = toDecide(db, me, role).mine.length + db.objectives.filter(o => o.status === 'Submitted' && ids.has(o.owner_position_id)).length + db.deliverables.filter(d => d.status === 'done' && ids.has(d.owner_position_id)).length + db.week_reviews.filter(r => ids.has(r.position_id) && r.submitted_at && !r.feedback_at).length + db.scorecards.filter(s => ids.has(s.position_id) && s.status === 'Discuss').length;
       const unread = db.messages.filter(m => m.to_user === me.user_id && !m.read_at).length;
       const items: Item[] = [{ to: '/today', label: 'Today', icon: I.today }, ...[{ k: 'activities', to: '/activities', label: 'Activities', icon: I.plan }, { k: 'okrs', to: '/okrs', label: role === 'employee' ? 'My OKRs' : 'OKRs by person', icon: I.goals },
-        { k: 'strategy', to: '/strategy', label: 'Strategy', icon: I.strategy }, { k: 'cascade', to: '/cascade', label: 'Cascade', icon: I.align }, { k: 'me', to: '/me', label: 'My performance', icon: I.me }, { k: 'inbox', to: '/inbox', label: 'Inbox', icon: I.inbox, badge: (lead ? inbox : 0) + unread },
+        { k: 'strategy', to: '/strategy', label: 'Strategy', icon: I.strategy }, { k: 'cascade', to: '/cascade', label: 'Cascade', icon: I.align }, { k: 'me', to: '/me', label: 'My performance', icon: I.me }, { k: 'inbox', to: '/inbox', label: 'Inbox', icon: I.inbox, badge: (lead ? inbox : toDecide(db, me, role).mine.length) + unread },
         { k: 'evaluations', to: '/evaluations', label: 'Evaluations', icon: I.people }, { k: 'ontime', to: '/ontime', label: 'On-time tasks', icon: I.deliv }, { k: 'record', to: '/record', label: 'Financial actuals', icon: I.money }].filter(x => W.work(x.k)).filter(x => x.k !== 'record' || canEnterActuals(db, me, role))];
       return [{ items }];
     }

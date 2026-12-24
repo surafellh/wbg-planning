@@ -3,11 +3,12 @@ import { useData, useSave, byId, type Row } from '../../lib/data';
 import { sb, SPACE } from '../../lib/supabase';
 import { MONTHS, fmt } from '../../lib/calc';
 import { Modal, Pill } from '../../lib/ui';
+import { flowOn, useApprover, useAsk } from '../work/Approvals';
 import { buildTemplate, readTemplate, withoutPlan, planKrs, type Parsed } from '../../lib/activitySheet';
 
 /** "Excel" on the activity plan: download a template with the key results already in it, fill it in, upload it, check it, add it. */
 export function PlanExcel({ onClose }: { onClose: () => void }) {
-  const { db, unit, can, me, toast } = useData(); const save = useSave(); const planner = can('editPlan') && !!unit; const file = useRef<HTMLInputElement>(null);
+  const { db, unit, can, me, toast, user } = useData(); const save = useSave(); const ask = useAsk(); const who2 = useApprover(); const planner = can('editPlan') && !!unit; const file = useRef<HTMLInputElement>(null);
   const [who, setWho] = useState<string>(''); const [busy, setBusy] = useState(''); const [res, setRes] = useState<{ name: string; rows: Parsed[]; error?: string } | null>(null);
   const none = useMemo(() => db && planner ? withoutPlan(db, unit!) : [], [db, planner, unit]);
   if (!db) return null;
@@ -28,8 +29,10 @@ export function PlanExcel({ onClose }: { onClose: () => void }) {
     setBusy(''); if (file.current) file.current.value = ''; }
   const good = res?.rows.filter(r => r.line) || []; const bad = res?.rows.filter(r => r.problem) || []; const skip = res?.rows.filter(r => r.skip) || [];
   async function add() { setBusy('add'); const lines = good.map(r => r.line!);
-    // one request, so either every activity is added or none
-    if (await save(() => sb.from('activity_plan_lines').insert(lines), ['activity_plan_lines', 'key_results'], `${lines.length} ${lines.length === 1 ? 'activity' : 'activities'} added`)) { if (!bad.length) return onClose(); setRes({ ...res!, rows: bad }); }
+    // my own rows go to my manager; the rows of others are written in one request, so either every activity is added or none
+    const own = flowOn(db, 'plan') && me?.user_id === user.id ? lines.filter(l => l.owner_position_id === me?.id) : [], rest = lines.filter(l => !own.includes(l));
+    const a = !rest.length || await save(() => sb.from('activity_plan_lines').insert(rest), ['activity_plan_lines', 'key_results'], `${rest.length} ${rest.length === 1 ? 'activity' : 'activities'} added`);
+    if (a && (!own.length || await ask(own.map(l => ({ kind: 'activity_add', after: l }))))) { if (!bad.length) return onClose(); setRes({ ...res!, rows: bad }); }
     setBusy(''); }
   return <Modal title="Activity plan in Excel" onClose={onClose} wide><div className="stack">
     <section><h4>1. Download the template</h4><p className="mini">The key results are already in it, one row waiting for each. Every row has lists to pick the key result, method and unit of measure.</p>
@@ -48,6 +51,6 @@ export function PlanExcel({ onClose }: { onClose: () => void }) {
           {[...bad, ...good, ...skip].map(r => <tr key={r.row}><td>{r.row}</td><td>{r.name || '—'}</td>{planner && <td>{r.person || '—'}</td>}<td className="mini">{r.kr || '—'}</td><td className="mini">{r.months.map((v, i) => v ? `${MONTHS[i]} ${fmt(v, 2)}` : '').filter(Boolean).join(' · ') || '—'}</td><td className="n">{r.year == null ? '—' : fmt(r.year, 2)}</td>
             <td>{r.problem ? <span style={{ color: 'var(--bad)' }}>{r.problem}</span> : r.skip ? <span className="mini">{r.skip}</span> : <Pill tone="good">Ready</Pill>}</td></tr>)}</tbody></table></div></>}
     </section>}
-    <div className="row"><span className="sp" /><button className="btn" onClick={onClose}>Close</button>{good.length > 0 && <button className="btn pri" disabled={!!busy} onClick={add}>{busy === 'add' ? 'Adding…' : `Add ${good.length} ${good.length === 1 ? 'activity' : 'activities'}`}</button>}</div>
+    <div className="row"><span className="sp" /><button className="btn" onClick={onClose}>Close</button>{good.length > 0 && <button className="btn pri" disabled={!!busy} onClick={add}>{busy === 'add' ? 'Adding…' : `${flowOn(db, 'plan') && good.every(g => g.line!.owner_position_id === me?.id) ? `Send to ${who2}:` : 'Add'} ${good.length} ${good.length === 1 ? 'activity' : 'activities'}`}</button>}</div>
   </div></Modal>;
 }

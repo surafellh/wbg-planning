@@ -11,7 +11,7 @@ type Opt = { domain_ok: boolean; units: { id: string; name: string; departments:
 export function JoinScreen() {
   const { user, reload } = useData(); const [opt, setOpt] = useState<Opt | null>(null); const [form, setForm] = useState(false); const [wait, setWait] = useState<Row | null>(null);
   const [name, setName] = useState<string>(user.user_metadata?.full_name || ''); const [unit, setUnit] = useState(''); const [org, setOrg] = useState(''); const [role, setRole] = useState('employee');
-  const [seats, setSeats] = useState<Row[]>([]); const [seat, setSeat] = useState<string>(''); const [touched, setTouched] = useState(false); const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
+  const [seats, setSeats] = useState<Row[]>([]); const [seat, setSeat] = useState<string>(''); const [touched, setTouched] = useState(false); const [newOrg, setNewOrg] = useState(''); const [busy, setBusy] = useState(false); const [err, setErr] = useState<string | null>(null);
   const [res, setRes] = useState<Row | null>(null); const [codeOn, setCodeOn] = useState(false); const [code, setCode] = useState('');
   const check = useCallback(async () => { const { data, error } = await sb.rpc('arrive'); if (error) { setErr(error.message); return null; } const r = data as Row; if (r.status === 'in') { await reload(); return null; } if (r.status === 'outside') { toTracker(); return null; } setWait(r); return r; }, [reload]);
   useEffect(() => { (async () => { const r = await check(); if (!r) return; const { data } = await sb.rpc('join_options'); setOpt(data as Opt); setUnit(r.unit || ''); setOrg(r.org || ''); })(); }, [user.id, check]);
@@ -26,6 +26,7 @@ export function JoinScreen() {
     e.preventDefault(); setBusy(true); setErr(null);
     const { data, error } = await sb.rpc('join_app', { p_unit: unit, p_org: org === 'none' || !org ? null : org, p_name: name, p_role: role, p_seat: seat || null, p_title: null, p_note: org === 'none' ? 'Their department is not in the list' : null });
     setBusy(false); if (error) { setErr(error.message); return; }
+    if (org === 'none') await sb.rpc('ask_department', { p_name: newOrg });
     const r = data as Row; if (r.status === 'in' || r.status === 'already') { await reload(); return; }
     if (r.status === 'role_waiting') { const c = await sb.rpc('join_code_on'); setCodeOn(!!c.data); setRes(r); return; } setForm(false); check();
   }
@@ -42,8 +43,8 @@ export function JoinScreen() {
   return shell(<form className="stack" onSubmit={go}><h2>Where do you work?</h2>
     <label className="f">Your full name<input type="text" value={name} onChange={e => setName(e.target.value)} required minLength={3} autoComplete="name" /></label>
     <label className="f">Unit<select value={unit} onChange={e => { setUnit(e.target.value); setOrg(''); setTouched(false); }} required><option value="">Choose your unit</option>{opt!.units.map(x => <option key={x.id} value={x.id}>{x.name}</option>)}</select></label>
-    {u && <label className="f">Department<select value={org} onChange={e => setOrg(e.target.value)} required={u.departments.length > 0}><option value="">{u.departments.length ? 'Choose your department' : 'This unit has no departments'}</option>{u.departments.map(d => <option key={d.id} value={d.id}>{d.parent ? `${d.parent} › ` : ''}{d.name}</option>)}<option value={u.id}>I work directly under the head of {u.name}</option><option value="none">My department is not in the list</option></select></label>}
-    {org === 'none' && <p className="note">You can start now. Your planning head or HR puts you in the right department; your plan and results move with you.</p>}
+    {u && <label className="f">Department<select value={org} onChange={e => setOrg(e.target.value)} required><option value="">{u.departments.length ? 'Choose your department' : 'No departments yet: choose what fits you'}</option>{u.departments.map(d => <option key={d.id} value={d.id}>{d.parent ? `${d.parent} › ` : ''}{d.name}</option>)}<option value={u.id}>I work directly under the head of {u.name}</option><option value="none">My department is not created yet</option></select></label>}
+    {org === 'none' && <><label className="f">What is your department called? (if you know)<input type="text" maxLength={80} value={newOrg} onChange={e => setNewOrg(e.target.value)} placeholder="e.g. Business Assurance" /></label><p className="note">You can start now. HR, your planning head or Group Strategy creates the department and puts you in it; your plan and results move with you.</p></>}
     <label className="f">Role<select value={role} onChange={e => setRole(e.target.value)}>{ROLES.map(([k, l]) => <option key={k} value={k}>{l}</option>)}</select></label>
     <p className="note" style={{ marginTop: -6 }}>{ROLES.find(r => r[0] === role)![2]}{role !== 'employee' && ' You start as a team member until this is confirmed.'}</p>
     {unit && (people.length > 0 || vacant.length > 0) && <fieldset className="stack" style={{ border: '1px solid var(--line)', borderRadius: 10, padding: 12, gap: 6 }}><legend className="mini">Is a plan already here for you?</legend>
@@ -51,5 +52,5 @@ export function JoinScreen() {
       {vacant.length > 0 && <><span className="mini" style={{ marginTop: 4 }}>Or taking over an empty seat</span>{vacant.map(s => <label key={s.id} className="row" style={{ gap: 8, flexWrap: 'nowrap' }}><input type="radio" name="seat" checked={seat === s.id} onChange={() => { setSeat(s.id); setTouched(true); }} /><span>{s.title} <span className="note">{s.org}</span></span></label>)}</>}
       <label className="row" style={{ gap: 8 }}><input type="radio" name="seat" checked={seat === ''} onChange={() => { setSeat(''); setTouched(true); }} />None of these, I am new here</label></fieldset>}
     {err && <div className="banner bad">{err}</div>}
-    <div className="row"><button type="button" className="btn" onClick={() => setForm(false)}>Back</button><button className="btn pri" disabled={busy || !unit || name.trim().length < 3}>{busy ? 'Please wait…' : 'Start'}</button></div></form>);
+    <div className="row"><button type="button" className="btn" onClick={() => setForm(false)}>Back</button><button className="btn pri" disabled={busy || !unit || !org || name.trim().length < 3}>{busy ? 'Please wait…' : 'Start'}</button></div></form>);
 }

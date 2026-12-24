@@ -6,6 +6,7 @@ import { MONTHS, CAL, curMonth, fmt, pct, activityIn, activityDue, activityProgr
 import { Page, Seg, Pill, Bar, Tile, Empty, UnitPicker } from '../../lib/ui';
 import { ActivityEvidence, ActivityNote } from '../../lib/files';
 import { PlanExcel } from '../studio/PlanExcel';
+import { ChangeHistory, MyRequests, ResultPill, flowOn, resultState, useApprover } from './Approvals';
 import { ActivityModal } from '../studio/ActivityPlan';
 
 const tone = (p: number | null) => p == null ? 'none' : p >= 0.9 ? 'good' : p >= 0.6 ? 'warn' : 'bad';
@@ -22,7 +23,7 @@ export function ActivityProgress() {
   const [view, setView] = useState<'month' | 'ytd'>('month');
   const [m, setM] = useState<number>(() => Number(sp.get('m')) || curMonth());
   const [open, setOpen] = useState<string | null>(null);
-  const [q, setQ] = useState(''); const [edit, setEdit] = useState<Row | null>(null); const [xl, setXl] = useState(false); const adding = sp.get('add') === '1';
+  const who = useApprover(); const [q, setQ] = useState(''); const [edit, setEdit] = useState<Row | null>(null); const [xl, setXl] = useState(false); const adding = sp.get('add') === '1';
   const people = useMemo(() => !db || !me ? [] : scope === 'me' || !lead ? [me] : db.positions.filter(p => vis.has(p.id) && p.holder_name), [db, me, scope, lead, vis]);
   if (!db) return null;
   if (!me) return <Page title="Activities"><Empty>Your sign-in is not linked to a position yet.</Empty></Page>;
@@ -38,7 +39,9 @@ export function ActivityProgress() {
   const per: Period = view === 'month' ? { t: 'M', n: m } : { t: 'Y', n: 1, ms: months }; const st = monthState(m);
   const blank = { unit_id: me.unit_id, target_logic: 'average', monthly: Array(12).fill(null), owner_position_id: me.id };
   const canRecord = (a: Row, month = m) => ownerAt(a, month) === me.id || can('editPlan');
-  const record = (a: Row, month: number, v: number | null) => save(() => sb.rpc('record_activity_actual', { aid: a.id, m: month, v }), ['activity_plan_lines'], `Achievement for ${MONTHS[month - 1]} saved`);
+  // a result waiting for approval shows what was typed, also when it only counts once approved
+  const chain = flowOn(db, 'results'); const shown = (a: Row, month: number) => { const c = chain ? resultState(db, a.id, month) : undefined; return c?.status === 'Pending' && c.after?.held ? c.after.v : (a.actual_monthly || [])[month - 1]; };
+  const record = (a: Row, month: number, v: number | null) => save(() => sb.rpc('record_activity_actual', { aid: a.id, m: month, v }), ['activity_plan_lines', 'plan_changes'], chain && ownerAt(a, month) === me!.id ? `${MONTHS[month - 1]} sent to ${who} for approval` : `Achievement for ${MONTHS[month - 1]} saved`);
   // group: key result → activities
   const groups = new Map<string, { k: Row | undefined; o: Row | undefined; rows: Row[] }>();
   acts.forEach(a => { const k = byId(db.key_results, a.key_result_id); const o = k && byId(db.objectives, k.objective_id); const g = k?.id || 'none';
@@ -60,7 +63,7 @@ export function ActivityProgress() {
       <p><b>Who can see what:</b> team members see only their own activities. Department and division heads see their own organisation and everything below it. Unit heads and planning heads see their whole unit. Group Strategy, system admin and top management can pick any unit. Nobody sees another unit.</p>
       <p><b>Whose activities?</b> An activity belongs to the person named on it in the operating plan; when no one is named, to the owner of the key result it serves.</p>
       <p><b>Achievement</b> follows the activity's method: <i>sum</i> = total achieved ÷ total planned; <i>average</i> = average achieved ÷ average planned over the planned months; <i>last</i> = latest achieved ÷ latest planned. A month counts once it ends and its result is recorded; if nothing is recorded it counts as zero {CAL.monthClose} days after the month ends. The month still running does not count yet. The key result the activity serves takes the average achievement of its activities.</p>
-      <p><b>+ Activity</b> adds something to your own plan: what you will do and how much each month. Link it to a key result so it also counts for your department.</p><p>Activities come from the ERP export and from + Activity. A new ERP export keeps the achievement recorded here for months the ERP has nothing for.</p></>}>
+      {chain && <p><b>Approval:</b> what you record goes to {who}. It shows as <i>Waiting</i> until they approve it. If they return it you see why, and you record it again. To change a planned activity, open it and choose <b>Change this plan</b>: give the reason and the quarter it starts from. Past months stay as they were.</p>}<p><b>+ Activity</b> adds something to your own plan: what you will do and how much each month. Link it to a key result so it also counts for your department.</p><p>Activities come from the ERP export and from + Activity. A new ERP export keeps the achievement recorded here for months the ERP has nothing for.</p></>}>
     <div className="cmdbar">
       {can('seeGroup') && scope === 'team' && <UnitPicker />}
       {lead && <Seg value={scope} options={[['me', 'Mine'], ['team', 'My team']]} onChange={setScope} />}
@@ -75,6 +78,7 @@ export function ActivityProgress() {
       <Tile v={reported.length} label="With achievement recorded" sub={acts.length ? pct(reported.length / acts.length) : undefined} />
       <Tile v={due.filter(a => (activityDue(a, per).pct ?? 0) < 0.6).length} label="Behind (below 60%)" tone="bad" />
     </div>
+    {(chain || flowOn(db, 'plan')) && scope === 'me' && <MyRequests onAgain={c => setEdit({ ...(byId(db.activity_plan_lines, c.target_id) || {}), ...c.after, id: c.kind === 'activity_edit' ? c.target_id : undefined, unit_id: c.unit_id, owner_position_id: c.position_id, _again: c })} />}
     {!acts.length ? <Empty>{mine.length ? `Nothing planned ${view === 'month' ? 'in ' + MONTHS[m - 1] : 'up to ' + MONTHS[m - 1]}.` : `No activities ${scope === 'me' ? 'are assigned to you' : 'for your team'} yet. ${W.on('fn.add_activity') && scope === 'me' ? 'Use + Activity to add what you will do, or fill in the Excel template: your key results are already in it.' : ''}`}</Empty> :
     <div className="tw"><table className="t"><thead><tr><th>Activity</th>{scope === 'team' && <th>Owner</th>}<th>Unit of measure</th><th>Method</th><th className="n">Planned</th><th className="n">Achieved</th><th style={{ width: 160 }}>Achievement</th></tr></thead>
       <tbody>{list.map(g => <Fragment key={g.k?.id || 'none'}>
@@ -87,16 +91,17 @@ export function ActivityProgress() {
             <td>{a.uom || '—'}</td><td>{a.target_logic}</td>
             <td className="n">{fmt(p.plan, 2)}</td>
             <td className="n" onClick={e => view === 'month' && rec && e.stopPropagation()}>{view === 'month' && rec
-              ? <><ActualIn value={(a.actual_monthly || [])[m - 1]} onSave={v => record(a, m, v)} /> {W.on('fn.evidence') && <ActivityEvidence activity={a} month={m} planned={Number((a.monthly || [])[m - 1]) > 0} canEdit={rec} />} {W.on('fn.notes') && <ActivityNote activity={a} month={m} canEdit={rec} />}</>
-              : fmt(p.actual, 2)}</td>
+              ? <><ActualIn value={shown(a, m)} onSave={v => record(a, m, v)} /> {chain && <ResultPill c={resultState(db, a.id, m)} />} {W.on('fn.evidence') && <ActivityEvidence activity={a} month={m} planned={Number((a.monthly || [])[m - 1]) > 0} canEdit={rec} />} {W.on('fn.notes') && <ActivityNote activity={a} month={m} canEdit={rec} />}</>
+              : <>{fmt(p.actual, 2)}{view === 'month' && chain && <> <ResultPill c={resultState(db, a.id, m)} /></>}</>}</td>
             <td>{p.pct == null ? <Pill>Not due</Pill> : <><Bar p={Math.min(p.pct, 1)} tone={tone(p.pct)} /> <span className="mini">{pct(p.pct)}</span></>}{!p.reported && p.pct != null && <span className="mini"> · nothing recorded</span>}</td></tr>
             {isOpen && <tr><td colSpan={cols}><div className="tw"><table className="t"><thead><tr><th></th>{MONTHS.map((x, i) => <th key={x} className="n" style={i + 1 === m ? { textDecoration: 'underline' } : undefined}>{x}</th>)}</tr></thead>
               <tbody><tr><td>Planned</td>{MONTHS.map((x, i) => <td key={x} className="n">{fmt(Number((a.monthly || [])[i]) || 0, 2)}</td>)}</tr>
                 <tr><td>Achieved</td>{MONTHS.map((x, i) => { const v = (a.actual_monthly || [])[i];
-                  return <td key={x} className="n">{canRecord(a, i + 1) && i + 1 <= curMonth() ? <ActualIn value={v} onSave={nv => record(a, i + 1, nv)} /> : v == null ? '—' : fmt(Number(v), 2)}</td>; })}</tr>
+                  return <td key={x} className="n">{canRecord(a, i + 1) && i + 1 <= curMonth() ? <><ActualIn value={shown(a, i + 1)} onSave={nv => record(a, i + 1, nv)} />{chain && <ResultPill c={resultState(db, a.id, i + 1)} />}</> : v == null ? '—' : fmt(Number(v), 2)}</td>; })}</tr>
                 {W.on('fn.notes') && <tr><td>What was done</td>{MONTHS.map((x, i) => <td key={x} className="n"><ActivityNote activity={a} month={i + 1} canEdit={canRecord(a, i + 1) && i + 1 <= curMonth()} /></td>)}</tr>}
                 {W.on('fn.evidence') && <tr><td>Evidence</td>{MONTHS.map((x, i) => <td key={x} className="n"><ActivityEvidence activity={a} month={i + 1} planned={Number((a.monthly || [])[i]) > 0} canEdit={canRecord(a, i + 1) && i + 1 <= curMonth()} /></td>)}</tr>}</tbody></table></div>
-              {W.on('fn.add_activity') && (a.owner_position_id === me.id || can('editPlan')) && <button className="btn sm" style={{ marginTop: 6 }} onClick={() => setEdit(a)}>Edit the plan</button>}
+              {W.on('fn.add_activity') && (a.owner_position_id === me.id || can('editPlan')) && <button className="btn sm" style={{ marginTop: 6 }} onClick={() => setEdit(a)}>{chain && a.owner_position_id === me.id ? 'Change this plan' : 'Edit the plan'}</button>}
+              <ChangeHistory id={a.id} />
               {(weekly.get(a.id) || []).length > 0 && <div style={{ marginTop: 10 }}><b>Weekly work behind this activity</b> <span className="mini">from the weekly tracker · evidence only, it does not change the score</span>
                 <div className="tw"><table className="t"><thead><tr><th>Task</th><th>Owner</th><th>Status</th><th className="n">Done</th><th>Last week</th><th /></tr></thead>
                   <tbody>{(weekly.get(a.id) || []).sort((x, y) => String(y.last_week || '').localeCompare(String(x.last_week || ''))).map(t => <tr key={t.id}><td>{t.title}<div className="mini">{t.tracker_ref}</div></td><td className="mini">{t.owner_name || '—'}</td><td className="mini">{t.status || '—'}</td><td className="n mini">{t.pct != null ? `${Math.round(Number(t.pct))}%` : '—'}</td><td className="mini">{t.last_week || '—'}</td><td>{t.state === 'confirmed' ? <Pill tone="good">linked</Pill> : <Pill>suggested</Pill>}</td></tr>)}</tbody></table></div></div>}

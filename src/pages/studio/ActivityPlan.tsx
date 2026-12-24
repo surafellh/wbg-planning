@@ -3,6 +3,7 @@ import { useData, useSave, byId, visiblePositionIds, type Row } from '../../lib/
 import { sb, SPACE } from '../../lib/supabase';
 import { MONTHS, fmt, isPlanActivity, curMonth } from '../../lib/calc';
 import { PlanExcel } from './PlanExcel';
+import { ChangeHistory, MyRequests, WhyFields, flowOn, startOptions, useApprover, useAsk } from '../work/Approvals';
 import { Page, Cmd, Modal, NumIn, Empty, Pill } from '../../lib/ui';
 
 const METHODS: [string, string][] = [['sum', 'Sum — total achieved ÷ total planned'], ['average', 'Average — average achieved ÷ average planned'], ['last', 'Last — latest achieved ÷ latest planned'], ['last_regressive', 'Last, lower is better — latest planned ÷ latest achieved']];
@@ -46,6 +47,7 @@ export function ActivityPlan() {
     <Cmd><label className="mini">Organisation <select value={org} onChange={e => setOrg(e.target.value)}><option value="">Whole unit</option>{orgs.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
       <input placeholder="Search activities" value={q} onChange={e => setQ(e.target.value)} style={{ maxWidth: 220 }} />
       <label className="mini"><input type="checkbox" checked={bad} onChange={e => setBad(e.target.checked)} /> Needs attention ({nBad})</label><span className="mini">{acts.length} activities</span></Cmd>
+    {flowOn(db, 'plan') && <MyRequests onAgain={c => setEdit({ ...(byId(db.activity_plan_lines, c.target_id) || {}), ...c.after, id: c.kind === 'activity_edit' ? c.target_id : undefined, unit_id: c.unit_id, owner_position_id: c.position_id, _again: c })} />}
     {!acts.length ? <Empty>No activities yet.{mayAdd && ' Use + Activity to add one, or fill in the Excel template with your key results already in it.'}</Empty> :
     <div className="tw"><table className="t"><thead><tr><th>Activity</th><th>Owner</th><th>Measure</th>{MONTHS.map(x => <th key={x} className="n">{x}</th>)}<th className="n">Year</th></tr></thead>
       <tbody>{list.map(g => <Fragment key={g.k?.id || 'none'}>
@@ -62,7 +64,8 @@ export function ActivityPlan() {
 }
 
 export function ActivityModal({ init, onClose }: { init: Row; onClose: () => void }) {
-  const { db, can, me } = useData(); const save = useSave(); const planner = can('editPlan');
+  const ask = useAsk(); const who = useApprover(); const again = init._again as Row | undefined; const [why, setWhy] = useState({ reason: again?.reason || '', note: again?.note || '', from: again?.from_month || startOptions()[0][0] }); const [busy, setBusy] = useState(false); const [yearTyped, setYearTyped] = useState(!init.id);
+  const { db, can, me, user } = useData(); const save = useSave(); const planner = can('editPlan');
   const [f, setF] = useState<Row>({ ...init, monthly: Array.from({ length: 12 }, (_, i) => { const v = (init.monthly || [])[i]; return v == null || Number(v) === 0 ? null : Number(v); }) });
   const set = (k: string, v: any) => setF(x => ({ ...x, [k]: v }));
   if (!db) return null;
@@ -77,12 +80,17 @@ export function ActivityModal({ init, onClose }: { init: Row; onClose: () => voi
   const direct = canDirect ? db.key_results.filter(k => k.measure === 'rollup' && (k.state || 'active') === 'active' && !k.retired_at && byId(db.objectives, k.objective_id)?.org_unit_id === own?.org_unit_id && byId(db.objectives, k.objective_id)?.status !== 'Archived') : [];
   const people = db.positions.filter(p => p.unit_id === unit && p.holder_name && !p.okr_excluded && (planner || p.id === me?.id)).sort((a, b) => String(a.holder_name).localeCompare(b.holder_name));
   const suggested = yearOf(f.target_logic, (f.monthly as (number | null)[]).map(x => x || 0));
-  const ok = String(f.name || '').trim() && f.owner_position_id && (f.monthly as any[]).some(x => x);
+  // one's own plan goes to the manager; planners write other people's plans directly
+  const asks = flowOn(db, 'plan') && !!me && me.user_id === user.id && f.owner_position_id === me.id && (!f.id || init.owner_position_id === me.id); const change = asks && !!f.id; const was = change ? byId(db.activity_plan_lines, f.id) : undefined;
+  const locked = (i: number) => change && why.reason !== 'correction' && i + 1 < why.from; const reasoned = !change || (!!why.reason && why.note.trim().length > 2);
+  const ok = reasoned && !busy && String(f.name || '').trim() && f.owner_position_id && (f.monthly as any[]).some(x => x);
   async function go() {
     const pos = byId(db!.positions, f.owner_position_id);
     const row: Row = { name: String(f.name).trim(), key_result_id: f.key_result_id || null, owner_position_id: f.owner_position_id, responsible: pos?.holder_name || null,
       org_unit_id: pos?.org_unit_id || unit, unit_id: unit, uom: f.uom || null, target_logic: f.target_logic, monthly: (f.monthly as any[]).map(x => x || 0),
       annual_target: f.annual_target ?? suggested, plan_name: f.plan_name || null, fiscal_year: '2026/27' };
+    if (asks) { setBusy(true); const ms = (f.monthly as any[]).map((x, i) => locked(i) ? Number((was?.monthly || [])[i]) || 0 : x || 0); const year = yearTyped && f.annual_target != null ? f.annual_target : yearOf(f.target_logic, ms);
+      const sent = await ask([{ kind: f.id ? 'activity_edit' : 'activity_add', target: f.id || null, after: { owner_position_id: row.owner_position_id, name: row.name, key_result_id: row.key_result_id, uom: row.uom, target_logic: row.target_logic, monthly: ms, annual_target: year, plan_name: row.plan_name } }], change ? why : undefined, again?.id); setBusy(false); if (sent) onClose(); return; }
     const r = f.id ? await save(() => sb.from('activity_plan_lines').update(row).eq('id', f.id), ['activity_plan_lines'], 'Activity saved')
       : await save(() => sb.from('activity_plan_lines').insert({ ...row, source: 'app', actual_monthly: Array(12).fill(null) }), ['activity_plan_lines'], 'Activity added');
     if (r) { await relink(); onClose(); }
@@ -90,18 +98,20 @@ export function ActivityModal({ init, onClose }: { init: Row; onClose: () => voi
   // the database links the key result to its activities by itself (migration 064); before that, the older call does it
   const relink = async () => { if (db!.missing.includes('position_history')) await sb.rpc('link_kr_activities', { sp: SPACE }); await save(() => Promise.resolve({ error: null }) as any, ['key_results']); };
   async function del() {
+    if (change) { if (!why.reason || why.note.trim().length < 3) { alert('Choose the reason and say what happened first.'); return; } if (confirm(`Ask to stop this activity from ${MONTHS[why.from - 1]}? What was done before stays.`) && await ask([{ kind: 'activity_drop', target: f.id }], why)) onClose(); return; }
     if (!confirm(f.source === 'erp' ? 'Remove this ERP activity? It comes back with the next ERP export.' : 'Delete this activity and its recorded achievement?')) return;
     if (await save(() => sb.from('activity_plan_lines').delete().eq('id', f.id), ['activity_plan_lines'], 'Activity removed')) { await relink(); onClose(); }
   }
-  return <Modal title={f.id ? 'Edit activity' : 'New activity'} onClose={onClose} wide>
+  return <Modal title={change ? 'Change an activity in my plan' : f.id ? 'Edit activity' : 'New activity'} onClose={onClose} wide>
     <div className="stack">
       {f.source === 'erp' && <p className="note">From the ERP. Changes here are replaced by the ERP's plan when a new export is loaded.</p>}
+      {change && <WhyFields v={why} set={p => setWhy({ ...why, ...p })} />}{asks && !change && <p className="note">{who} approves it before it joins your plan and counts.</p>}
       <label className="f">Activity<input type="text" value={f.name || ''} onChange={e => set('name', e.target.value)} placeholder="What will be done" /></label>
       <div className="g2">
         <label className="f">Key result it delivers<select value={f.key_result_id || ''} onChange={e => set('key_result_id', e.target.value)}><option value="">Not linked yet (counts for the person, not for the department)</option>
           {direct.length > 0 && <optgroup label="Straight to a key result of my department">{direct.map(k => <option key={k.id} value={k.id}>{String(k.title).slice(0, 110)}</option>)}</optgroup>}
           {[...byObj.entries()].sort((a, b) => rank(a[0]) - rank(b[0])).map(([oid, ks]) => <optgroup key={oid} label={`${RANK[rank(oid)]} · ${String(byId(db.objectives, oid)?.text || '').slice(0, 80)}`}>{ks.map(k => <option key={k.id} value={k.id}>{String(k.title).slice(0, 110)}</option>)}</optgroup>)}</select></label>
-        <label className="f">Owner<select value={f.owner_position_id || ''} onChange={e => set('owner_position_id', e.target.value)}><option value="">Choose…</option>{people.map(p => <option key={p.id} value={p.id}>{p.holder_name} · {p.title}</option>)}</select></label>
+        <label className="f">Owner<select disabled={change} value={f.owner_position_id || ''} onChange={e => set('owner_position_id', e.target.value)}><option value="">Choose…</option>{people.map(p => <option key={p.id} value={p.id}>{p.holder_name} · {p.title}</option>)}</select></label>
       </div>
       <div className="g3">
         <label className="f">Unit of measure<input type="text" value={f.uom || ''} onChange={e => set('uom', e.target.value)} placeholder="Percentage, PCS, Birr…" /></label>
@@ -109,11 +119,12 @@ export function ActivityModal({ init, onClose }: { init: Row; onClose: () => voi
         <label className="f">Plan / group (optional)<input type="text" value={f.plan_name || ''} onChange={e => set('plan_name', e.target.value)} /></label>
       </div>
       <div><b>Plan by month</b><div className="tw"><table className="t"><thead><tr>{MONTHS.map(x => <th key={x} className="n">{x}</th>)}<th className="n">Year</th></tr></thead>
-        <tbody><tr>{MONTHS.map((x, i) => <td key={x}><NumIn w={64} value={f.monthly[i]} onChange={v => set('monthly', (f.monthly as any[]).map((y, j) => j === i ? v : y))} /></td>)}
-          <td><NumIn w={80} value={f.annual_target ?? suggested} onChange={v => set('annual_target', v)} /></td></tr></tbody></table></div>
+        <tbody><tr>{MONTHS.map((x, i) => <td key={x}><NumIn w={64} disabled={locked(i)} value={locked(i) ? Number((was?.monthly || [])[i]) || null : f.monthly[i]} onChange={v => set('monthly', (f.monthly as any[]).map((y, j) => j === i ? v : y))} /></td>)}
+          <td><NumIn w={80} value={asks && !yearTyped ? suggested : f.annual_target ?? suggested} onChange={v => { setYearTyped(v != null); set('annual_target', v); }} /></td></tr></tbody></table></div>
         <div className="mini">Year target follows the method ({f.target_logic === 'sum' ? 'total of the months' : f.target_logic.startsWith('last') ? 'last planned month' : 'average of the planned months'}) unless you type one.</div></div>
-      <div className="row">{f.id && <button className="btn danger" onClick={del}>{f.source === 'erp' ? 'Remove' : 'Delete'}</button>}<span className="sp" />
-        <button className="btn" onClick={onClose}>Cancel</button><button className="btn pri" disabled={!ok} onClick={go}>Save</button></div>
+      <div className="row">{f.id && <button className="btn danger" onClick={del}>{change ? 'Ask to stop it' : f.source === 'erp' ? 'Remove' : 'Delete'}</button>}<span className="sp" />
+        <button className="btn" onClick={onClose}>Cancel</button><button className="btn pri" disabled={!ok} onClick={go}>{asks ? `Send to ${who}` : 'Save'}</button></div>
+      {f.id && <ChangeHistory id={f.id} />}
     </div>
   </Modal>;
 }
