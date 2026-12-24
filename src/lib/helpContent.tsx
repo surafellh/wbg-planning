@@ -226,6 +226,7 @@ export const PAGE_QA: Record<string, { name: string; qa: QA }> = {
   '/studio/activities': { name: 'Activity plan', qa: [
     ['What is this?', 'The operating-plan activities that deliver each key result, with what is planned for each month.'],
     ['I am a team member. What can I do here?', 'Add and edit your own activities, and your own objectives while they are still a draft. You only see and change your own; your unit head and department head plan the rest.'],
+    ['Can I plan in Excel?', 'Yes. Excel template gives you a file with the key results already in it, to pick from a list. Fill it in, upload it, check the rows and add them. Planners can download one for everyone who has key results but no activities.'],
     ['Where does the achievement come from?', 'From the ERP, recorded in Work › Activities.'],
     ['An activity has no owner or key result.', 'That is how it is in the ERP. Assign an owner or link a key result here.'],
   ] },

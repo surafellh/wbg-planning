@@ -2,6 +2,7 @@ import { Fragment, useMemo, useState } from 'react';
 import { useData, useSave, byId, visiblePositionIds, type Row } from '../../lib/data';
 import { sb, SPACE } from '../../lib/supabase';
 import { MONTHS, fmt, isPlanActivity, curMonth } from '../../lib/calc';
+import { PlanExcel } from './PlanExcel';
 import { Page, Cmd, Modal, NumIn, Empty, Pill } from '../../lib/ui';
 
 const METHODS: [string, string][] = [['sum', 'Sum — total achieved ÷ total planned'], ['average', 'Average — average achieved ÷ average planned'], ['last', 'Last — latest achieved ÷ latest planned'], ['last_regressive', 'Last, lower is better — latest planned ÷ latest achieved']];
@@ -23,7 +24,7 @@ const yearOf = (logic: string, ms: number[]) => { const v = ms.filter(x => x); i
 export function ActivityPlan() {
   const { db, unit, can, me, role } = useData();
   const [edit, setEdit] = useState<Row | null>(null);
-  const [q, setQ] = useState(''); const [org, setOrg] = useState(''); const [bad, setBad] = useState(false);
+  const [q, setQ] = useState(''); const [org, setOrg] = useState(''); const [bad, setBad] = useState(false); const [xl, setXl] = useState(false);
   const orgs = useMemo(() => !db || !unit ? [] : db.org_units.filter(o => o.id === unit || o.unit_id === unit).sort((a, b) => (a.kind === 'unit' ? -1 : 0) - (b.kind === 'unit' ? -1 : 0) || String(a.name).localeCompare(b.name)), [db, unit]);
   if (!db) return null;
   if (!unit) return <Page title="Activity plan"><Empty>Pick a unit.</Empty></Page>;
@@ -40,12 +41,12 @@ export function ActivityPlan() {
   return <Page title="Activity plan" desc="The operating-plan activities that deliver each key result, with what is planned each month. Achievement is recorded in Work → Activities."
     help={<><p>Each activity serves one key result and has an owner, a unit of measure, a calculation method and a plan for each month (July–June). Leave a month empty when nothing is planned for it; a quarterly activity has figures only in its quarter months.</p>
       <p>The key result is measured by its activities: its progress is the average achievement of the activities due.</p>
-      <p>Activities from the ERP are marked <i>ERP</i>. You can correct them here, but loading a new ERP export replaces their plan with the ERP's. Activities added here stay as they are.</p><p>Everyone can add activities to their own plan. Planners of the unit can add and edit anyone's.</p></>}
-    actions={mayAdd ? <button className="btn pri" onClick={() => setEdit({ unit_id: unit, target_logic: 'average', monthly: Array(12).fill(null), owner_position_id: mayEdit ? undefined : me?.id })}>+ Activity</button> : undefined}>
+      <p>Activities from the ERP are marked <i>ERP</i>. You can correct them here, but loading a new ERP export replaces their plan with the ERP's. Activities added here stay as they are.</p><p>Everyone can add activities to their own plan. Planners of the unit can add and edit anyone's.</p><p><b>Excel template</b> gives you a file with the key results already in it. Fill it in, upload it and check it before it is added. Planners can download one for everyone who has key results but no activities.</p></>}
+    actions={mayAdd ? <><button className="btn" onClick={() => setXl(true)}>Excel template</button><button className="btn pri" onClick={() => setEdit({ unit_id: unit, target_logic: 'average', monthly: Array(12).fill(null), owner_position_id: mayEdit ? undefined : me?.id })}>+ Activity</button></> : undefined}>
     <Cmd><label className="mini">Organisation <select value={org} onChange={e => setOrg(e.target.value)}><option value="">Whole unit</option>{orgs.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select></label>
       <input placeholder="Search activities" value={q} onChange={e => setQ(e.target.value)} style={{ maxWidth: 220 }} />
       <label className="mini"><input type="checkbox" checked={bad} onChange={e => setBad(e.target.checked)} /> Needs attention ({nBad})</label><span className="mini">{acts.length} activities</span></Cmd>
-    {!acts.length ? <Empty>No activities yet.{mayAdd && ' Use + Activity to add one.'}</Empty> :
+    {!acts.length ? <Empty>No activities yet.{mayAdd && ' Use + Activity to add one, or fill in the Excel template with your key results already in it.'}</Empty> :
     <div className="tw"><table className="t"><thead><tr><th>Activity</th><th>Owner</th><th>Measure</th>{MONTHS.map(x => <th key={x} className="n">{x}</th>)}<th className="n">Year</th></tr></thead>
       <tbody>{list.map(g => <Fragment key={g.k?.id || 'none'}>
         <tr className="g"><td colSpan={16}><b>{g.k ? g.k.title : 'Not linked to a key result'}</b>{g.o && <div className="mini">{g.o.text}</div>}</td></tr>
@@ -55,6 +56,7 @@ export function ActivityPlan() {
           {MONTHS.map((x, i) => { const v = (a.monthly || [])[i]; return <td key={x} className="n mini">{v ? fmt(Number(v), 2) : ''}</td>; })}
           <td className="n">{a.annual_target != null ? fmt(Number(a.annual_target), 2) : '—'}</td></tr>)}
       </Fragment>)}</tbody></table></div>}
+    {xl && <PlanExcel onClose={() => setXl(false)} />}
     {edit && <ActivityModal init={edit} onClose={() => setEdit(null)} />}
   </Page>;
 }
