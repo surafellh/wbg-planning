@@ -49,7 +49,7 @@ export async function buildTemplate(db: DB, people: Row[], space: string): Promi
   ws.columns = [24, 46, 46, 16, 24, ...MON.map(() => 8), 12].map(width => ({ width }));
   ws.getCell('A1').value = 'Activity plan 2026/27'; ws.getCell('A1').font = { bold: true, size: 14 };
   ws.getCell('A2').value = 'Write one activity per row and the plan for each month. Pick the person, key result and method from the lists. Add as many rows as you need for the same key result. Leave a month empty when nothing is planned.';
-  ws.getCell('A3').value = 'Rows without an activity are ignored. When finished, save and upload this file in Planning → Activity plan → Excel. Write percentages as 80, not 0.8.';
+  ws.getCell('A3').value = 'Rows without an activity are ignored. When finished, save and upload this file in Planning → Activity plan → Excel template. Write percentages as 80, not 0.8.';
   [2, 3].forEach(r => { ws.getCell(`A${r}`).font = { color: { argb: 'FF666666' } }; });
   const H = ws.getRow(FIRST - 1); H.values = head; H.height = 30;
   H.eachCell((c: any) => { c.font = { bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F2937' } }; c.alignment = { vertical: 'middle', wrapText: true }; });
@@ -63,7 +63,7 @@ export async function buildTemplate(db: DB, people: Row[], space: string): Promi
     const m = `${mA}${r}:${mB}${r}`;
     row.getCell(18).value = { formula: `IFERROR(IF(COUNTIF(${m},"<>0")-COUNTBLANK(${m})<=0,"",IF($E${r}="${METHOD_LABELS[1][1]}",SUM(${m}),IF(LEFT($E${r},6)="Latest",LOOKUP(2,1/(${m}<>0),${m}),AVERAGEIF(${m},"<>0")))),"")`, result: '' };
     row.getCell(18).font = { color: { argb: 'FF666666' } }; row.getCell(18).numFmt = '#,##0.##';
-    [2, 3].forEach(c => { row.getCell(c).alignment = { wrapText: true, vertical: 'top' }; });
+    for (let c = 1; c <= 18; c++) row.getCell(c).alignment = { vertical: 'top', wrapText: c === 2 || c === 3 };
   }
   // one rule per column, written for the first row, so the ranges never overlap
   const dv = (a: number, b: number, rule: any) => (ws as any).dataValidations.add(`${col(a)}${FIRST}:${col(b)}${last}`, { allowBlank: true, showErrorMessage: true, errorStyle: 'stop', ...rule });
