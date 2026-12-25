@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { sb, fetchAll, fetchAllRpc } from './supabase';
+import { sb, fetchAll, fetchAllRpc, SPECIAL } from './supabase';
+import { asSeenBy, hrScope, financeScope, seenBy, seesAll, type Seen } from './access';
 import { setCalendar, lineScope, type LineScope } from './calc';
 import { featureOn } from './features';
 
@@ -9,10 +10,14 @@ const ORDER: Record<string, string> = { app_settings: 'key', cash_values: 'item_
 export type Row = Record<string, any>;
 /** Tables added by later migrations: loaded when present, empty (and listed in db.missing) when the migration is not applied yet. */
 export const OPTIONAL_TABLES = ['ontime_tasks', 'ontime_submissions', 'tracker_task_links', 'position_history', 'plan_changes'] as const;
-export type DB = { [K in (typeof TABLES)[number]]: Row[] } & { [K in (typeof OPTIONAL_TABLES)[number]]: Row[] } & { settings: Record<string, any>; cache: Map<string, any>; positions_all: Row[]; missing: string[] };
+export type DB = { [K in (typeof TABLES)[number]]: Row[] } & { [K in (typeof OPTIONAL_TABLES)[number]]: Row[] } & { settings: Record<string, any>; cache: Map<string, any>; positions_all: Row[]; missing: string[]; /** whose results this person may see; null = everyone's (see access.ts) */ seen: Seen | null; /** Group Strategy working in its own unit's view */ focus?: boolean };
 
 export type Role = 'super_admin' | 'group_strategy' | 'executive' | 'unit_head' | 'planning_head' | 'finance' | 'dept_head' | 'div_head' | 'employee' | 'none';
 export const ROLE_NAME: Record<Role, string> = { super_admin: 'System admin', group_strategy: 'Group Strategy', executive: 'Top management', unit_head: 'Unit head', planning_head: 'Planning head', finance: 'Finance', dept_head: 'Department head', div_head: 'Division head', employee: 'Team member', none: 'Not linked' };
+/** The tables the text-only levels above and the unnamed work of other heads are added to. */
+const EXTRA = ['objectives', 'key_results', 'kr_targets', 'kr_month_targets', 'check_ins'];
+/** What someone is called: an acting head is named as such until a proper head comes. */
+export const roleName = (p: Row) => p.acting ? `Acting ${ROLE_NAME[p.role as Role].toLowerCase()}` : ROLE_NAME[p.role as Role];
 const RANK: Role[] = ['super_admin', 'group_strategy', 'executive', 'unit_head', 'planning_head', 'finance', 'dept_head', 'div_head', 'employee'];
 
 /** What each role can do (mirrors the database rules; the database is the final check). */
@@ -34,12 +39,15 @@ type Ctx = {
   unit: string | null; setUnit: (id: string) => void; units: Row[]; toast: (m: string) => void; toastMsg: string | null;
   /** department/division heads and team members: what their line may see; null = unit-wide or Group roles */
   line: LineScope | null;
+  /** Group Strategy and planning: their own unit, or every unit. HR: their own department, or everyone (the HR view). */
+  view: View; setView: (v: 'unit' | 'group') => void; canHr: boolean; canFinance: boolean;
 };
+export type View = 'own' | 'unit' | 'group' | 'hr' | 'finance';
 const C = createContext<Ctx>(null as any);
 export const useData = () => useContext(C);
 
 export function DataProvider({ user, children }: { user: any; children: ReactNode }) {
-  const [db, setDb] = useState<DB | null>(null);
+  const [raw, setDb] = useState<DB | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [viewAs, setViewAs] = useState<string | null>(null);
@@ -48,6 +56,7 @@ export function DataProvider({ user, children }: { user: any; children: ReactNod
   const [allSel, setAllSel] = useState<boolean>(() => { try { return localStorage.getItem('wbg.scope') !== 'unit'; } catch { return true; } });
   const [scopeKind, setKind] = useState<ScopeKind>(() => { try { const k = localStorage.getItem('wbg.scopeKind'); return k === 'business' || k === 'function' ? k : 'all'; } catch { return 'all'; } });
 
+  const [viewSel, setViewSel] = useState<'unit' | 'group'>(() => { try { return localStorage.getItem('wbg.view') === 'group' ? 'group' : 'unit'; } catch { return 'unit'; } });
   const reload = useCallback(async (tables?: string[]) => {
     try {
       const list = (tables && tables.length ? tables : [...TABLES, ...OPTIONAL_TABLES]) as string[];
@@ -57,11 +66,14 @@ export function DataProvider({ user, children }: { user: any; children: ReactNod
       // Activities of other people that I may not open still count in scores: the database sends them without names, owners or budgets.
       const ai = list.indexOf('activity_plan_lines');
       if (ai >= 0) { const extra = await fetchAllRpc('activity_lines_scoring').catch(() => [] as Row[]); const have = new Set((got[ai] as Row[]).map(a => a.id)); got[ai] = [...(got[ai] as Row[]), ...extra.filter(a => !have.has(a.id)).map(a => ({ ...a, _hidden: true }))]; }
+      // What is above me, as text without results; and the work of another head in a department I lead, without saying whose it is, so its score stays whole.
+      if (list.some(t => EXTRA.includes(t))) { const [up, rest] = await Promise.all(['cascade_above', 'line_rest'].map(f => sb.rpc(f).then(r => (r.data || {}) as Record<string, Row[]>, () => ({} as Record<string, Row[]>))));
+        EXTRA.forEach(t => { const i = list.indexOf(t); if (i < 0) return; const have = new Set((got[i] as Row[]).map(x => x.id).filter(Boolean)); got[i] = [...(got[i] as Row[]), ...(up[t] || []).filter(x => !have.has(x.id)).map(x => ({ ...x, _above: true })), ...(rest[t] || []).filter(x => !x.id || !have.has(x.id)).map(x => ({ ...x, _hidden: true }))]; }); }
       setDb(prev => {
         const next: any = { ...(prev || {}) };
         list.forEach((t, i) => { next[t] = got[i]; });
         // people who have left (archived positions) are kept only for People & access; every other list leaves them out
-        if (list.includes('positions') || list.includes('org_units')) { const on = new Map<string, string>((next.org_units || []).map((o: Row) => [o.id, o.name])); next.positions = (next.positions as Row[]).map(p => /^team member/i.test(p.title || '') && p.role && p.role !== 'employee' && p.role !== 'none' && on.get(p.org_unit_id) ? { ...p, title_raw: p.title_raw ?? p.title, title: `${ROLE_NAME[p.role as Role]} · ${on.get(p.org_unit_id)}` } : p); }
+        if (list.includes('positions') || list.includes('org_units')) { const on = new Map<string, string>((next.org_units || []).map((o: Row) => [o.id, o.name])); next.positions = (next.positions as Row[]).map(p => /^team member/i.test(p.title || '') && p.role && p.role !== 'employee' && p.role !== 'none' && on.get(p.org_unit_id) ? { ...p, title_raw: p.title_raw ?? p.title, title: `${roleName(p)} · ${on.get(p.org_unit_id)}` } : p); }
         if (list.includes('positions')) { next.positions_all = next.positions; next.positions = (next.positions as Row[]).filter(p => p.status !== 'Archived'); }
         [...TABLES, ...OPTIONAL_TABLES].forEach(t => { if (!next[t]) next[t] = []; });
         next.missing = [...((prev?.missing || []) as string[]).filter((t: string) => !list.includes(t)), ...missing];
@@ -77,16 +89,25 @@ export function DataProvider({ user, children }: { user: any; children: ReactNod
 
   useEffect(() => { (async () => { await sb.rpc('claim_positions'); await reload(); })(); }, [reload]);
 
-  const myPositions = useMemo(() => (db?.positions || []).filter(p => p.user_id === user.id), [db, user]);
+  const myPositions = useMemo(() => (raw?.positions || []).filter(p => p.user_id === user.id), [raw, user]);
   const realRole: Role = useMemo(() => { if (myPositions.some(p => p.group_access) && !myPositions.some(p => p.role === 'super_admin')) return 'group_strategy'; for (const r of RANK) if (myPositions.some(p => p.role === r)) return r; return 'none'; }, [myPositions]);
   const me = useMemo(() => {
-    if (viewAs && db && (realRole === 'super_admin' || realRole === 'group_strategy')) return db.positions.find(p => p.id === viewAs) || null;
+    if (viewAs && raw && (realRole === 'super_admin' || realRole === 'group_strategy')) return raw.positions.find(p => p.id === viewAs) || null;
     return [...myPositions].sort((a, b) => RANK.indexOf(a.role) - RANK.indexOf(b.role))[0] || null;
-  }, [viewAs, db, myPositions, realRole]);
+  }, [viewAs, raw, myPositions, realRole]);
   // Group Strategy access can be added to someone's own role: they stay head of their department and also see and change every unit
-  const role: Role = me?.group_access && me.role !== 'super_admin' ? 'group_strategy' : (me?.role as Role) || 'none';
+  const role0: Role = me?.group_access && me.role !== 'super_admin' ? 'group_strategy' : (me?.role as Role) || 'none';
+  const hr = useMemo(() => raw && !viewAs ? hrScope(raw, myPositions) : 'none', [raw, viewAs, myPositions]); const planning = role0 === 'super_admin' || role0 === 'group_strategy';
+  const fin = useMemo(() => !!raw && !viewAs && financeScope(raw, myPositions), [raw, viewAs, myPositions]);
+  const view: View = SPECIAL === 'hr' && hr !== 'none' ? 'hr' : SPECIAL === 'finance' && fin ? 'finance' : planning ? viewSel : 'own'; const setView = (v: 'unit' | 'group') => { setViewSel(v); try { localStorage.setItem('wbg.view', v); } catch { /* ignore */ } };
+  // in the HR view the pages behave as they do for top management: everything to read, nothing to change
+  // someone the ERP names as a manager leads their people here, also when their role in the app is still team member
+  const leads = !!me && role0 === 'employee' && !!raw?.positions.some(p => p.reports_to_position_id === me.id && p.holder_name);
+  const role: Role = view === 'hr' ? (hr === 'group' ? 'executive' : 'unit_head') : view === 'finance' ? 'executive' : leads ? 'div_head' : role0;
+  const db = useMemo<DB | null>(() => { if (!raw || !me) return raw; const seats = viewAs ? [me] : myPositions; if (view === 'hr') return { ...raw, cache: new Map(), seen: hr === 'group' ? null : seenBy(raw, seats, true) };
+    if (seesAll(seats)) return { ...raw, cache: new Map(), seen: null, focus: view === 'unit' }; return viewAs ? asSeenBy(raw, seats) : { ...raw, cache: new Map(), seen: seenBy(raw, seats) }; }, [raw, me, viewAs, myPositions, view, hr]);
   const planner = !!me?.plans_for_unit;
-  const can = useCallback((cap: string) => (CAPS[cap] || []).includes(role) || (planner && (cap === 'editPlan' || cap === 'editOKR')), [role, planner]);
+  const can = useCallback((cap: string) => cap === 'seeGroup' ? view === 'group' || (role === 'executive' && view !== 'unit') : view !== 'hr' && view !== 'finance' && ((CAPS[cap] || []).includes(role) || (planner && (cap === 'editPlan' || cap === 'editOKR'))), [role, planner, view]);
 
   const units = useMemo(() => (db?.org_units || []).filter(u => u.kind === 'unit' && u.pilot).sort((a, b) => a.sort - b.sort), [db]);
   const unit = useMemo(() => {
@@ -105,7 +126,7 @@ export function DataProvider({ user, children }: { user: any; children: ReactNod
   const toast = useCallback((m: string) => { setToast(m); window.setTimeout(() => setToast(null), 2600); }, []);
 
   const line = useMemo(() => db ? lineScope(db, me, role) : null, [db, me, role]);
-  return <C.Provider value={{ line, db, loading, error, user, reload, me, myPositions, role, can, viewAs, setViewAs, unit, setUnit, units, toast, toastMsg, allUnits, setAllUnits, scopeKind, setScopeKind, scopeUnits, scopeLabel }}>{children}</C.Provider>;
+  return <C.Provider value={{ view, setView, canHr: hr !== 'none', canFinance: fin, line, db, loading, error, user, reload, me, myPositions, role, can, viewAs, setViewAs, unit, setUnit, units, toast, toastMsg, allUnits, setAllUnits, scopeKind, setScopeKind, scopeUnits, scopeLabel }}>{children}</C.Provider>;
 }
 
 /** Write helper: run a Supabase call, toast errors, reload the touched tables. */
@@ -207,8 +228,8 @@ const headRank = (p: Row) => { const i = HEAD_RANK.indexOf(p.role); return i < 0
 function orgHead(db: DB, pos: Row): Row | undefined {
   let org = db.org_units.find(u => u.id === pos.org_unit_id);
   while (org) {
-    const o = org; const own = o.id === pos.org_unit_id && pos.level !== 'employee';
-    const h = db.positions.filter(p => p.org_unit_id === o.id && p.level !== 'employee' && p.id !== pos.id && !isVacant(p) && (!own || headRank(p) < headRank(pos))
+    const o = org; const own = o.id === pos.org_unit_id && (pos.level !== 'employee' || pos.acting);
+    const h = db.positions.filter(p => p.org_unit_id === o.id && (p.level !== 'employee' || p.acting) && p.id !== pos.id && !isVacant(p) && (!own || headRank(p) < headRank(pos))
       && !(o.kind !== 'unit' && o.kind !== 'group' && ['super_admin', 'group_strategy', 'executive'].includes(p.role))).sort((a, b) => headRank(a) - headRank(b))[0];
     if (h) return h; org = db.org_units.find(u => u.id === o.parent_id);
   }
@@ -223,15 +244,8 @@ export function orgPath(db: DB, id: string | null | undefined): Row[] { const ou
 export function orgChildren(db: DB, id: string) { return db.org_units.filter(u => u.parent_id === id).sort((a, b) => a.sort - b.sort); }
 export function posName(db: DB, id: any) { const p = byId(db.positions, id); if (!p) return '—'; if (p.holder_name) return p.holder_name; const o = byId(db.org_units, p.org_unit_id); return p.status === 'Vacant' && o ? `${o.name} (organisation)` : p.title; }
 
-/** Whose work and results a person may see. Team members: only their own. Department and division heads (and finance): their organisation and
- *  everything below it. Unit heads and planning heads: their whole unit. Group Strategy, system admin and top management: any unit (the one picked). */
-export function visiblePositionIds(db: DB, me: Row, role: string, unit?: string | null): Set<string> {
-  if (['super_admin', 'group_strategy', 'executive'].includes(role)) { const u = unit || me.unit_id; return new Set(db.positions.filter(p => p.unit_id === u).map(p => p.id).concat(me.id)); }
-  if (['unit_head', 'planning_head', 'finance'].includes(role) || me.plans_for_unit) return new Set(db.positions.filter(p => p.unit_id === me.unit_id).map(p => p.id).concat(me.id));
-  if (['dept_head', 'div_head'].includes(role)) {
-    const ids = new Set<string>([me.org_unit_id]); let grew = true;
-    while (grew) { grew = false; db.org_units.forEach(u => { if (u.parent_id && ids.has(u.parent_id) && !ids.has(u.id)) { ids.add(u.id); grew = true; } }); }
-    return new Set(db.positions.filter(p => ids.has(p.org_unit_id)).map(p => p.id).concat(me.id));
-  }
-  return new Set([me.id]);
+/** Whose work and results a person may see (access.ts holds the rule). Group Strategy, system admin and top management: the unit picked. */
+export function visiblePositionIds(db: DB, me: Row, _role: string, unit?: string | null): Set<string> {
+  if (db.seen) return new Set([...db.seen.people, me.id]); const u = unit || me.unit_id;
+  return new Set(db.positions.filter(p => p.unit_id === u).map(p => p.id).concat(me.id));
 }
