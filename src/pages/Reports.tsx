@@ -1,6 +1,7 @@
 import { PillarContribution } from './PillarMatrix';
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { seesPerson } from '../lib/access';
 import { useData, byId, moduleOn, type DB, type Row } from '../lib/data';
 import { incomeStatement, cashFlow, MONTHS, money, pct, lastActualMonth, sum, periodMonths, periodLabel, orgScore, objScore, krsOf, krState, subtreeIds, workStats, delivScore, weekStart, ymd, weekLabel, personResult, bandOf, planBy, actualBy, linesOf, avg, curMonth, IS_KEY, lineVals, lineQty, lineActual, fmt, type Period } from '../lib/calc';
 import { Page, Seg, UnitPicker, Empty, PeriodPicker, usePeriod, BarChart, LineChart, StatusStack, Bar, StatePill, Ring, Pill } from '../lib/ui';
@@ -14,9 +15,11 @@ function csv(name: string, rows: (string | number | null | undefined)[][]) {
 }
 const Export = ({ name, rows }: { name: string; rows: () => (string | number | null | undefined)[][] }) => <button className="btn sm" onClick={() => csv(name, rows())}>Export CSV</button>;
 
+/** The people a report covers: everyone in the units chosen, or, for a head, the people under them. Never anyone the reader may not see. */
+const peopleOf = (db: DB, us: string[]) => { const units = us.every(u => byId(db.org_units, u)?.kind === 'unit'); return db.positions.filter(x => x.holder_name && seesPerson(db, x.id) && (units ? us.includes(x.unit_id) : true)); };
 function Summary({ db, us, p }: { db: DB; us: string[]; p: Period }) {
   const { open, setOpen, tg } = useOpen();
-  const rowOf = (id: string) => { const o = byId(db.org_units, id)!; const isU = o.kind === 'unit'; const ids = subtreeIds(db, id); const pos = new Set(db.positions.filter(x => ids.has(x.org_unit_id) && x.holder_name).map(x => x.id)); const u = o.unit_id || id;
+  const rowOf = (id: string) => { const o = byId(db.org_units, id)!; const isU = o.kind === 'unit'; const ids = subtreeIds(db, id); const pos = new Set(db.positions.filter(x => ids.has(x.org_unit_id) && x.holder_name && seesPerson(db, x.id)).map(x => x.id)); const u = o.unit_id || id;
     const last = lastActualMonth(db, u); const ms = periodMonths(p).filter(m => m <= Math.max(last, 0));
     const rp = isU && ms.length ? planBy(db, u, 'rev', ms) : 0, ra = isU && ms.length ? actualBy(db, u, 'rev', ms) : null; const op = isU && ms.length ? planBy(db, u, 'opex', ms) : 0, oa = isU && ms.length ? actualBy(db, u, 'opex', ms) : null;
     const results = db.positions.filter(x => pos.has(x.id)).map(x => personResult(db, x, p).R).filter(v => v != null) as number[];
@@ -53,9 +56,9 @@ function OkrReport({ db, us, p }: { db: DB; us: string[]; p: Period }) {
 
 function OrgReport({ db, us, p }: { db: DB; us: string[]; p: Period }) {
   const { open, setOpen, tg } = useOpen();
-  const rowOf = (id: string) => { const o = byId(db.org_units, id)!; const ids = subtreeIds(db, id); const pos = db.positions.filter(x => ids.has(x.org_unit_id) && x.holder_name); const rs = pos.map(x => personResult(db, x, p).R).filter(v => v != null) as number[]; const d = delivScore(db, new Set(pos.map(x => x.id)), p);
+  const rowOf = (id: string) => { const o = byId(db.org_units, id)!; const ids = subtreeIds(db, id); const pos = db.positions.filter(x => ids.has(x.org_unit_id) && x.holder_name && seesPerson(db, x.id)); const rs = pos.map(x => personResult(db, x, p).R).filter(v => v != null) as number[]; const d = delivScore(db, new Set(pos.map(x => x.id)), p);
     return { o, s: rowScore(db, id, p), q: [1, 2, 3, 4].map(q => rowScore(db, id, { t: 'Q', n: q })), people: pos.length, avgR: rs.length ? sum(rs) / rs.length : null, d }; };
-  const people = us.flatMap(u => db.positions.filter(x => x.unit_id === u && x.holder_name)); const bands = ['Achieved', 'Well performed', 'Partially achieved', 'Under performed'].map(b => ({ label: b, n: people.filter(x => bandOf(personResult(db, x, p).R, db) === b).length, tone: b.startsWith('Ach') || b.startsWith('Well') ? 'good' : b.startsWith('Part') ? 'warn' : 'bad' }));
+  const people = peopleOf(db, us); const bands = ['Achieved', 'Well performed', 'Partially achieved', 'Under performed'].map(b => ({ label: b, n: people.filter(x => bandOf(personResult(db, x, p).R, db) === b).length, tone: b.startsWith('Ach') || b.startsWith('Well') ? 'good' : b.startsWith('Part') ? 'warn' : 'bad' }));
   return <>
     <div className="card" style={{ marginBottom: 12 }}><h3>People by band · {periodLabel(p)}</h3><StatusStack counts={bands} /></div>
     <div className="row" style={{ marginBottom: 6 }}><h2 style={{ flex: 1 }}>Units, departments and divisions</h2><ExpandAll db={db} ids={us} open={open} setOpen={setOpen} /><Export name="organisation" rows={() => [['Organisation', 'Level', 'Score', 'Q1', 'Q2', 'Q3', 'Q4', 'People', 'Avg result', 'Deliverables accepted'], ...us.flatMap(u => Array.from(subtreeIds(db, u))).map(rowOf).map(r => [r.o.name, r.o.kind, pct(r.s), ...r.q.map(v => pct(v)), r.people, pct(r.avgR), `${r.d.accepted}/${r.d.due}`])]} /></div>
@@ -70,7 +73,7 @@ function OrgReport({ db, us, p }: { db: DB; us: string[]; p: Period }) {
 function PeopleTable({ db, us, p }: { db: DB; us: string[]; p: Period }) {
   const { myPositions } = useData();
   const [q, setQ] = useState(''); const [band, setBand] = useState(''); const [org, setOrg] = useState(''); const B = useBehaviour(); const half = p.t === 'H' || p.t === 'Y'; const live = myPositions.some(x => x.role === 'super_admin' || x.role === 'group_strategy') ? { db, raters: B.raters } : null;
-  const all = us.flatMap(u => db.positions.filter(x => x.unit_id === u && x.holder_name)).map(x => { const r = personResult(db, x, p); const fs = finalScore(db, r.R, half ? behFor(B.rounds, B.results, x.id, p, live) : null); return { x, r, fs, band: fs.band, d: delivScore(db, new Set([x.id]), p), wk: workStats(db, new Set([x.id]), ymd(weekStart(new Date()))) }; });
+  const all = peopleOf(db, us).map(x => { const r = personResult(db, x, p); const fs = finalScore(db, r.R, half ? behFor(B.rounds, B.results, x.id, p, live) : null); return { x, r, fs, band: fs.band, d: delivScore(db, new Set([x.id]), p), wk: workStats(db, new Set([x.id]), ymd(weekStart(new Date()))) }; });
   const orgs = Array.from(new Set(all.map(a => a.x.org_unit_id))).map(id => byId(db.org_units, id)).filter(Boolean).sort((a, b) => a!.name.localeCompare(b!.name));
   const rows = all.filter(a => (!q || (a.x.holder_name + ' ' + a.x.title).toLowerCase().includes(q.toLowerCase())) && (!band || a.band === band) && (!org || a.x.org_unit_id === org)).sort((a, b) => (b.r.R ?? -1) - (a.r.R ?? -1));
   const hrMax = Number(db.settings.hr_scale?.max ?? 70); const a0 = finalScore(db, null, null);
@@ -85,7 +88,7 @@ function PeopleTable({ db, us, p }: { db: DB; us: string[]; p: Period }) {
 }
 
 function WorkReport({ db, us }: { db: DB; us: string[] }) {
-  const pos = new Set(db.positions.filter(x => us.includes(x.unit_id) && x.holder_name).map(x => x.id));
+  const pos = new Set(peopleOf(db, us).map(x => x.id));
   const weeks = Array.from({ length: 8 }, (_, i) => new Date(weekStart(new Date()).getTime() - (7 - i) * 7 * 864e5));
   const ws = weeks.map(w => workStats(db, pos, ymd(w)));
   const months = Array.from({ length: curMonth() }, (_, i) => delivScore(db, pos, { t: 'M', n: i + 1 }));
@@ -109,7 +112,7 @@ const DST: Record<string, [string, string]> = { planned: ['Planned', 'none'], do
 /** Monthly work: every deliverable of the chosen months, line by line, with totals. */
 function MonthlyReport({ db, us, p, people: only }: { db: DB; us: string[]; p: Period; people?: Set<string> }) {
   const [q, setQ] = useState(''); const [st, setSt] = useState(''); const [by, setBy] = useState<'line' | 'person'>('line');
-  const pos = new Set(db.positions.filter(x => us.includes(x.unit_id) && x.holder_name && (!only || only.has(x.id))).map(x => x.id)); const ms = periodMonths(p); const cm = curMonth();
+  const pos = new Set(peopleOf(db, us).filter(x => !only || only.has(x.id)).map(x => x.id)); const ms = periodMonths(p); const cm = curMonth();
   const all = db.deliverables.filter(d => pos.has(d.owner_position_id) && ms.includes(d.month) && !['removed', 'transferred'].includes(d.status));
   const list = all.filter(d => (!st || d.status === st) && (!q || (d.title + ' ' + (byId(db.positions, d.owner_position_id)?.holder_name || '')).toLowerCase().includes(q.toLowerCase())))
     .sort((a, b) => a.month - b.month || (byId(db.positions, a.owner_position_id)?.holder_name || '').localeCompare(byId(db.positions, b.owner_position_id)?.holder_name || ''));
@@ -145,7 +148,7 @@ const AST: Record<string, string> = { Done: 'good', 'In progress': 'warn', Stuck
 /** Weekly work: every activity of the chosen week, line by line, with totals and the 8-week trend. */
 function WeeklyReport({ db, us, people: only }: { db: DB; us: string[]; people?: Set<string> }) {
   const [ws, setWs] = useState(ymd(weekStart(new Date()))); const [q, setQ] = useState(''); const [st, setSt] = useState(''); const [by, setBy] = useState<'line' | 'person'>('line');
-  const pos = new Set(db.positions.filter(x => us.includes(x.unit_id) && x.holder_name && (!only || only.has(x.id))).map(x => x.id));
+  const pos = new Set(peopleOf(db, us).filter(x => !only || only.has(x.id)).map(x => x.id));
   const all = db.activities.filter(a => pos.has(a.owner_position_id) && a.week_start === ws);
   const list = all.filter(a => (!st || a.status === st) && (!q || (a.title + ' ' + (byId(db.positions, a.owner_position_id)?.holder_name || '')).toLowerCase().includes(q.toLowerCase())))
     .sort((a, b) => (byId(db.positions, a.owner_position_id)?.holder_name || '').localeCompare(byId(db.positions, b.owner_position_id)?.holder_name || ''));
@@ -320,11 +323,14 @@ function CosBreakdown({ db, us, months, name }: { db: DB; us: string[]; months: 
 }
 
 export default function Reports() {
-  const { db, unit, can, units, scopeUnits, scopeLabel, allUnits, setAllUnits, line, me } = useData(); const [sp, setSp] = useSearchParams(); const tab0 = sp.get('tab') || (line ? 'monthly' : 'summary'); const tab = line && !['monthly', 'weekly'].includes(tab0) ? 'monthly' : tab0; const [p, setP] = usePeriod();
+  const { db, unit, can, units, scopeUnits, scopeLabel, allUnits, setAllUnits, line, me, view } = useData(); const [sp, setSp] = useSearchParams(); const [p, setP] = usePeriod();
   if (!db || !unit) return null;
   const scope = can('seeGroup') && allUnits ? 'group' : 'unit';
-  const us = scope === 'group' ? scopeUnits.map(u => u.id) : [unit]; const name = scope === 'group' ? scopeLabel + ' combined' : byId(db.org_units, unit)?.name || '';
-  const tabs: [string, string][] = line ? [['monthly', 'Monthly deliverables'], ['weekly', 'Weekly activities']] : [['summary', 'Summary'], ['okr', 'OKRs & goals'], ['org', 'Organisation & people'], ['monthly', 'Monthly deliverables'], ['weekly', 'Weekly activities'], ['fin', 'Financial'], ['pillars', 'Pillar contribution']];
+  const roots = line ? [...line.orgs].filter(id => !line.orgs.has(byId(db.org_units, id)?.parent_id)) : [];   // a head's report starts at the departments they lead
+  const us = scope === 'group' ? scopeUnits.map(u => u.id) : line ? (roots.length ? roots : [me!.org_unit_id]) : [unit]; const name = scope === 'group' ? scopeLabel + ' combined' : byId(db.org_units, unit)?.name || '';
+  const every: [string, string][] = [['summary', 'Summary'], ['okr', 'OKRs & goals'], ['org', 'Organisation & people'], ['monthly', 'Monthly deliverables'], ['weekly', 'Weekly activities'], ['fin', 'Financial'], ['pillars', 'Pillar contribution']];
+  const allowed = view === 'hr' ? ['org', 'okr', 'monthly', 'weekly'] : line ? (roots.length ? ['org', 'monthly', 'weekly'] : ['monthly', 'weekly']) : every.map(x => x[0]);
+  const tabs = every.filter(x => allowed.includes(x[0])).sort((a, b) => allowed.indexOf(a[0]) - allowed.indexOf(b[0])); const tab = allowed.includes(sp.get('tab') || '') ? sp.get('tab')! : allowed[0];
   return <Page title="Reports" desc="Operational, OKR, organisational, work and financial performance — for one unit or all units combined." help={<>
     <p><b>Summary</b> — each unit's OKR score, key-result status, revenue and budget use, deliverables and average person result for the period.</p>
     <p><b>OKRs & goals</b> — score by quarter and pillar, then every goal, objective or key result with target, actual and status (pace-adjusted while a period is running).</p>
@@ -339,9 +345,9 @@ export default function Reports() {
     {tab === 'pillars' && <PillarContribution />}
     {tab === 'okr' && <OkrReport db={db} us={us} p={p} />}
     {tab === 'org' && <OrgReport db={db} us={us} p={p} />}
-    {line && <p className="note" style={{ marginBottom: 8 }}>Showing {byId(db.org_units, me?.org_unit_id)?.name} and the organisations below it.</p>}
-    {(tab === 'monthly' || tab === 'work') && <MonthlyReport db={db} us={us} p={p} people={line?.people} />}
-    {tab === 'weekly' && <WeeklyReport db={db} us={us} people={line?.people} />}
+    {line && <p className="note" style={{ marginBottom: 8 }}>{roots.length ? `${roots.map(id => byId(db.org_units, id)?.name).join(', ')}: the people and departments under you.` : 'Your own work.'}</p>}
+    {(tab === 'monthly' || tab === 'work') && <MonthlyReport db={db} us={us} p={p} people={undefined} />}
+    {tab === 'weekly' && <WeeklyReport db={db} us={us} people={undefined} />}
     {tab === 'fin' && (us.some(u => db.plan_lines.some(l => l.unit_id === u) || db.actuals.some(a => a.unit_id === u)) ? <Financial db={db} us={us} name={name} /> : <Empty>{name} has no revenue or budget plan, so there is no financial report for it.{can('seeGroup') && <> <button className="btn sm pri" onClick={() => setAllUnits(true)}>See all units combined</button></>}</Empty>)}
   </Page>;
 }

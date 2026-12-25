@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { useData, byId, ROLE_NAME, visiblePositionIds, type DB, type Row } from '../lib/data';
+import { seesPerson } from '../lib/access';
+import { useData, byId, ROLE_NAME, roleName, visiblePositionIds, type DB, type Row } from '../lib/data';
 import { CAL, measureLevel, ORG_BASIS, orgResult, orgScore, orgScoreOwn, formerMembers, personResult, bandOf, pct, fmt, resultRule, objScore, objState, krsOf, krState, subtreeIds, periodLabel, MONTHS, curMonth, workStats, weekStart, ymd, type Period } from '../lib/calc';
 import { Breakdown, CoverPill, MonthBars, MonthsNote, OrgPartSwitch } from './work/MyPerformance';
 import { Page, Cmd, Ring, Bar, Pill, Empty, Drawer, PeriodPicker, usePeriod, LineChart, StatusStack, StatePill, ViewTabs, Seg } from '../lib/ui';
@@ -19,7 +20,7 @@ const LVL: Record<string, string> = { unit: 'Unit', department: 'Department', di
 function OrgDrawer({ id, p, onClose, onPerson }: { id: string; p: Period; onClose: () => void; onPerson: (pos: Row) => void }) {
   const { db } = useData(); const [kr, setKr] = useState<string | null>(null); if (!db) return null;
   const u = byId(db.org_units, id)!; const objs = db.objectives.filter(o => o.org_unit_id === id && o.level !== 'individual'); const kids = db.org_units.filter(c => c.parent_id === id);
-  const ids = subtreeIds(db, id); const pos = db.positions.filter(x => ids.has(x.org_unit_id) && x.holder_name); const posIds = new Set(pos.map(x => x.id));
+  const ids = subtreeIds(db, id); const pos = db.positions.filter(x => ids.has(x.org_unit_id) && x.holder_name && seesPerson(db, x.id)); const posIds = new Set(pos.map(x => x.id));
   const krs = objs.flatMap(o => krsOf(db, o.id)); const cover = { n: krs.length, m: krs.filter(k => !krState(db, k, p).unplanned).length }; const former = formerMembers(db, ids, p); const ws = workStats(db, posIds, ymd(weekStart(new Date())));
   const trend = Array.from({ length: curMonth() }, (_, i) => orgScore(db, id, { t: 'M', n: i + 1 }));
   const qtrend = [1, 2, 3, 4].map(q => q <= Math.ceil(curMonth() / 3) ? orgScore(db, id, { t: 'Q', n: q }) : null);
@@ -42,7 +43,7 @@ export function PersonDrawer({ pos, p: p0, onClose }: { pos: Row; p: Period; onC
   const { db } = useData(); const [p, setP] = useState(p0); if (!db) return null;
   const r = personResult(db, pos, p); const org = byId(db.org_units, pos.org_unit_id);
   return <Drawer title={pos.holder_name || pos.title} onClose={onClose}>
-    <div className="note">{pos.title} · {ROLE_NAME[pos.role as keyof typeof ROLE_NAME]} · {org?.name}</div><PeriodPicker value={p} onChange={setP} />
+    <div className="note">{pos.title} · {roleName(pos)} · {org?.name}</div><PeriodPicker value={p} onChange={setP} />
     <div className="row" style={{ gap: 16 }}><Ring p={r.R} size={70} /><div><b>{r.R == null ? 'No result yet' : `${pct(r.R)} · ${bandOf(r.R, db)}`}</b><MonthsNote p={p} /><CoverPill r={r} /></div></div>
     <OrgPartSwitch pos={pos} />
     <div><h4>By month</h4><MonthBars db={db} pos={pos} own={false} p={p} pick={m => setP({ t: 'M', n: m })} /></div>
@@ -70,11 +71,12 @@ export function PerfOrg() {
   const { db, unit, line } = useData(); const [p, setP] = usePeriod(); const [open, setOpen] = useState<string | null>(null); const [person, setPerson] = useState<Row | null>(null);
   if (!db || !unit) return null;
   const all = Array.from(subtreeIds(db, unit)).map(id => byId(db.org_units, id)!).filter(u => u.kind !== 'unit' && (!line || line.orgs.has(u.id)));
+  const top = new Set(all.map(u => u.id)); const roots = !line ? [unit] : line.orgs.has(unit) ? [unit] : all.filter(u => !top.has(u.parent_id)).map(u => u.id);   // a head starts at their own department
   const ranked = all.map(u => ({ u, s: orgScoreOwn(db, u.id, p) })).filter(x => x.s != null).sort((a, b) => (b.s ?? -1) - (a.s ?? -1));
   return <Page title="Organisation" desc="Scores for the unit, its departments and divisions — click any one for its objectives, people and trend." help={PERF_HELP(db)}>
     <Cmd right={<PeriodPicker value={p} onChange={setP} />} />
     <div className="drill" style={{ gridTemplateColumns: 'minmax(0,2fr) minmax(0,1fr)' }}>
-      <div className="org"><OrgNode db={db} id={unit} depth={0} p={p} onOpen={setOpen} /></div>
+      <div className="org">{roots.length ? roots.map(id => <OrgNode key={id} db={db} id={id} depth={0} p={p} onOpen={setOpen} />) : <p className="note">This page shows the departments you lead.</p>}</div>
       <div className="card"><h3>Ranking · {periodLabel(p)}</h3><p className="mini">Departments and divisions scored on their own objectives (those with progress recorded).</p>{ranked.length ? ranked.map((x, i) => <div key={x.u.id} className="lg row click" onClick={() => setOpen(x.u.id)}><b style={{ width: 22 }}>{i + 1}</b><span style={{ flex: 1 }}>{x.u.name}</span><Bar p={x.s} /><span className="mini">{pct(x.s)}</span></div>) : <p className="note">No department objectives yet.</p>}</div>
     </div>
     {open && <OrgDrawer id={open} p={p} onClose={() => setOpen(null)} onPerson={pos => setPerson(pos)} />}
@@ -89,7 +91,7 @@ export function PerfPeople() {
   if (!db || !unit || !me) return null;
   const ids = org ? subtreeIds(db, org) : null;
   const vis = me ? visiblePositionIds(db, me, role, unit) : new Set<string>();
-  const list: Row[] = db.positions.filter(x => vis.has(x.id) && x.unit_id === unit && x.holder_name && (!ids || ids.has(x.org_unit_id)) && (!line || line.people.has(x.id))).filter(x => !q || (x.holder_name || '').toLowerCase().includes(q.toLowerCase()) || x.title.toLowerCase().includes(q.toLowerCase()));
+  const list: Row[] = db.positions.filter(x => vis.has(x.id) && (x.unit_id === unit || !!line) && x.holder_name && (!ids || ids.has(x.org_unit_id)) && (!line || line.people.has(x.id))).filter(x => !q || (x.holder_name || '').toLowerCase().includes(q.toLowerCase()) || x.title.toLowerCase().includes(q.toLowerCase()));
   const scope = ids || subtreeIds(db, unit); const gone = formerMembers(db, scope, p).filter(f => (vis.has(f.pos.id) || f.pos.unit_id !== unit || f.pos.status === 'Archived') && (role !== 'employee') && (!q || (f.pos.holder_name || '').toLowerCase().includes(q.toLowerCase()))); const until = new Map(gone.map(f => [f.pos.id, f.seg]));
   const people = [...list.filter(x => !until.has(x.id)), ...gone.map(f => f.pos)];
   const rows = people.map(x => { const r0 = until.has(x.id) ? personResult(db, x, p, scope) : personResult(db, x, p); const r = own ? { ...r0, R: r0.personal, s: 0, hr: r0.personal == null ? null : r0.personal * Number(db.settings.hr_scale?.max ?? 70) } : r0; const bh = half ? behFor(B.rounds, B.results, x.id, p, live) : null; return { x, r, prov: !!bh?.provisional, fs: finalScore(db, r.R, bh) }; }).sort((a, b) => (half ? (b.fs.total ?? -1) - (a.fs.total ?? -1) : 0) || (b.r.s - a.r.s) || ((b.r.R ?? -1) - (a.r.R ?? -1)));
@@ -97,7 +99,7 @@ export function PerfPeople() {
   const bands = ['Achieved', 'Well performed', 'Partially achieved', 'Under performed'].map(b => ({ label: b, n: rows.filter(r => r.fs.band === b).length, tone: b === 'Achieved' || b === 'Well performed' ? 'good' : b === 'Partially achieved' ? 'warn' : 'bad' }));
   return <Page title="People" desc="Each person's result for the period — click a person to see how it is made." help={PERF_HELP(db)}>
     <ViewTabs items={[['/insights/people', 'Results', 'Each person’s result and band for the period'], ['/insights/people-work', 'Workload', 'Who is doing what: objectives, deliverables and this week’s activities per person']]} />
-    <Cmd right={<><select value={org} onChange={e => setOrg(e.target.value)} aria-label="Department"><option value="">{line ? byId(db.org_units, me.org_unit_id)?.name + ' and below' : 'Whole unit'}</option>{orgs.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select><input type="text" placeholder="Find a person" value={q} onChange={e => setQ(e.target.value)} /><Seg value={own ? 'own' : 'all'} options={[['all', 'Official result'], ['own', 'Own work only']]} onChange={v => setOwn(v === 'own')} /><PeriodPicker value={p} onChange={setP} /></>} />
+    <Cmd right={<><select value={org} onChange={e => setOrg(e.target.value)} aria-label="Department"><option value="">{line ? 'Everyone under me' : 'Whole unit'}</option>{orgs.map(o => <option key={o.id} value={o.id}>{o.name}</option>)}</select><input type="text" placeholder="Find a person" value={q} onChange={e => setQ(e.target.value)} /><Seg value={own ? 'own' : 'all'} options={[['all', 'Official result'], ['own', 'Own work only']]} onChange={v => setOwn(v === 'own')} /><PeriodPicker value={p} onChange={setP} /></>} />
     <div style={{ marginBottom: 8 }}><MonthsNote p={p} /></div>
     <div className="card" style={{ marginBottom: 12 }}><h4>Bands · {periodLabel(p)}</h4><StatusStack counts={bands} /></div>
     {half && (() => { const f0 = finalScore(db, null, null); const withT = rows.filter(a => a.fs.total != null); const avg = (xs: (number | null)[]) => { const v = xs.filter(x => x != null) as number[]; return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };

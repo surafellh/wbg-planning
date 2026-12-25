@@ -123,6 +123,8 @@ export const PAGE_QA: Record<string, { name: string; qa: QA }> = {
   '/cascade': { name: 'Cascade', qa: [
     ['Why three views?', 'They show the same objectives along different lines. By strategy: from goal to objective. By department: from unit to department to division. By person: from a head to the people who report to them.'],
     ['What do the rings and percentages mean?', 'How close that item is to its target for the period you picked (Month / Quarter / Half / Year). 100% is fully achieved.'],
+    ['Why do some levels show ▲ and “Results not shown”?', 'They are above you. You see what they aim for, so you know what your work adds to; their results are shown to them and the heads above.'],
+    ['Who sees my results?', 'You, the heads above you, the people who plan for your unit, Group Strategy, top management and HR (in the HR view). Your colleagues do not.'],
     ['What is “My part”?', 'Only the line you belong to. Whole unit shows every department in your unit.'],
     ['Can I change anything here?', 'No, it is for reading. To change an objective go to Studio › Objective planner.'],
   ] },

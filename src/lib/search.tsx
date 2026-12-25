@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { seesPerson, seesOrg } from './access';
 import { useData, useTerms, useWindows, byId } from './data';
 
 /** Search everything: objectives, key results, departments, people, pages (Ctrl+K). */
@@ -14,8 +15,8 @@ export function Search() {
     pages.forEach(([l, to]) => out.push({ k: 'Page', label: l, sub: '', go: () => nav(to) }));
     db.objectives.filter(o => o.status !== 'Archived' && o.level !== 'individual').forEach(o => out.push({ k: t('objective'), label: o.text, sub: byId(db.org_units, o.org_unit_id)?.name || '', go: () => { setUnit(o.unit_id); nav('/cascade?view=org&scope=unit'); } }));
     db.key_results.filter(k => byId(db.objectives, k.objective_id)?.level !== 'individual').forEach(k => { const o = byId(db.objectives, k.objective_id); if (!o || o.status === 'Archived') return; out.push({ k: t('key_result'), label: k.title, sub: o.text, go: () => { setUnit(o.unit_id); nav('/cascade?view=org&scope=unit'); } }); });
-    db.org_units.filter(u => u.kind !== 'group').forEach(u => out.push({ k: u.kind === 'unit' ? 'Unit' : u.kind === 'department' ? 'Department' : 'Division', label: u.name, sub: byId(db.org_units, u.unit_id)?.name || '', go: () => { setUnit(u.unit_id || u.id); nav(W.insights ? '/insights/performance?org=' + u.id : '/cascade?view=org'); } }));
-    if (W.insights) db.positions.filter(p => p.holder_name).forEach(p => out.push({ k: 'Person', label: p.holder_name, sub: p.title, go: () => { if (p.unit_id) setUnit(p.unit_id); nav('/insights/people-work?q=' + encodeURIComponent(p.holder_name)); } }));
+    db.org_units.filter(u => u.kind !== 'group').forEach(u => out.push({ k: u.kind === 'unit' ? 'Unit' : u.kind === 'department' ? 'Department' : 'Division', label: u.name, sub: byId(db.org_units, u.unit_id)?.name || '', go: () => { setUnit(u.unit_id || u.id); nav(W.insights && seesOrg(db, u.id) ? '/insights/performance?org=' + u.id : '/cascade?view=org'); } }));
+    if (W.insights) db.positions.filter(p => p.holder_name && seesPerson(db, p.id)).forEach(p => out.push({ k: 'Person', label: p.holder_name, sub: p.title, go: () => { if (p.unit_id) setUnit(p.unit_id); nav('/insights/people-work?q=' + encodeURIComponent(p.holder_name)); } }));
     return out;
   }, [db, t, W.insights, W.studio, nav, setUnit]);
   const words = q.toLowerCase().split(/\s+/).filter(Boolean);

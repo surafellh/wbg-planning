@@ -100,7 +100,7 @@ const Why = ({ c }: { c: Row }) => c.reason ? <p style={{ margin: 0 }}><b>{reaso
 export function toDecide(db: DB, me: Row | null, role: string): { mine: Row[]; rest: Row[] } {
   if (!me) return { mine: [], rest: [] }; const grp = ['super_admin', 'group_strategy'].includes(role);
   const l = db.plan_changes.filter(c => c.status === 'Pending' && c.position_id !== me.id && c.created_by !== me.user_id); const isMine = (c: Row) => c.approver_id === me.id || (!c.approver_id && grp);
-  return { mine: l.filter(isMine), rest: l.filter(c => !isMine(c) && (grp || (['unit_head', 'planning_head'].includes(me.role) && c.unit_id === me.unit_id && byId(db.positions, c.position_id)?.role !== 'unit_head'))) };
+  return { mine: l.filter(isMine), rest: l.filter(c => !isMine(c) && ((grp && (!db.focus || c.unit_id === me.unit_id)) || (['unit_head', 'planning_head'].includes(me.role) && c.unit_id === me.unit_id && byId(db.positions, c.position_id)?.role !== 'unit_head'))) };
 }
 function Group({ rows }: { rows: Row[] }) {
   const { db } = useData(); const save = useSave(); const [off, setOff] = useState<Set<string>>(new Set()); const [note, setNote] = useState(''); const [busy, setBusy] = useState(false); if (!db) return null;

@@ -16,6 +16,7 @@ const fmtD = (d: Date) => d.toLocaleDateString('en-GB', { day: 'numeric', month:
 
 /** Positions a person looks after: their org unit and everything below it (the whole unit for unit heads and planners). */
 export function teamOf(db: DB, me: Row, all: boolean, unit?: string | null) {
+  if (db.seen) return db.positions.filter(p => db.seen!.people.has(p.id) && p.holder_name);   // the people under me, as the database sees it
   if (all) return db.positions.filter(p => p.unit_id === (unit || me.unit_id) && p.holder_name);
   const ids = new Set<string>([me.org_unit_id]); let grew = true;
   while (grew) { grew = false; db.org_units.forEach(u => { if (u.parent_id && ids.has(u.parent_id) && !ids.has(u.id)) { ids.add(u.id); grew = true; } }); }

@@ -64,7 +64,7 @@ export function scorePerson(form: Form, ratings: { relation: Relation; scores: R
 export function filledSupervisor(db: DB, pos: Row): Row | undefined {
   let org = db.org_units.find(u => u.id === pos.org_unit_id);
   while (org) {
-    const h = db.positions.find(p => p.org_unit_id === org!.id && p.level !== 'employee' && p.id !== pos.id && p.holder_name && p.status !== 'Vacant');
+    const h = db.positions.find(p => p.org_unit_id === org!.id && (p.level !== 'employee' || p.acting) && p.id !== pos.id && p.holder_name && p.status !== 'Vacant');
     if (h) return h; org = db.org_units.find(u => u.id === org!.parent_id);
   }
   return undefined;

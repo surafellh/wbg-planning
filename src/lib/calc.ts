@@ -137,7 +137,7 @@ export function personOkrs(db: DB, posId: string) {
 }
 /** Whether a person has any OKR work: live objectives or key results, or operating-plan activities. */
 export const hasOkrWork = (db: DB, posId: string) => personOkrs(db, posId).objs.length > 0 || db.activity_plan_lines.some(a => a.owner_position_id === posId && !a._hidden);
-export function childObjectives(db: DB, oid: string) { return db.objectives.filter(o => o.parent_objective_id === oid && liveObj(o)); }
+export function childObjectives(db: DB, oid: string) { return db.objectives.filter(o => o.parent_objective_id === oid && liveObj(o) && !o._hidden); }
 /** Organisation key results of a unit (unit, department and division objectives — not archived personal ones). */
 export function orgKrs(db: DB, unit: string) { return db.objectives.filter(o => o.unit_id === unit && o.level !== 'individual' && liveObj(o)).flatMap(o => krsOf(db, o.id)); }
 /** The chain from an objective up to the pillar: [objective, parent…, goal, pillar]. */
@@ -227,8 +227,10 @@ export function indexes(db: DB): { kr: Map<string, Row>; obj: Map<string, Row>; 
   db.cache.set('ix', r); return r;
 }
 const rollSum = (k: Row) => (k.rollup_method || 'average') === 'sum';
-export type KrState = { target: number | null; actual: number | null; progress: number | null; ratio: number | null; expected: number; label: string; tone: 'good' | 'warn' | 'bad' | 'none'; toDate: boolean; /** left out of the score for this period */ unplanned: boolean; /** why it is left out */ why?: 'nothing planned' | 'not due yet' | 'no target' | 'no source' };
-export const WHY_LABEL: Record<string, string> = { 'nothing planned': 'Nothing planned', 'not due yet': 'Not due yet', 'no target': 'No target', 'no source': 'Not connected' };
+export type KrState = { target: number | null; actual: number | null; progress: number | null; ratio: number | null; expected: number; label: string; tone: 'good' | 'warn' | 'bad' | 'none'; toDate: boolean; /** left out of the score for this period */ unplanned: boolean; /** why it is left out */ why?: 'nothing planned' | 'not due yet' | 'no target' | 'no source' | 'above me' };
+/** Levels above a person are shown as text; their results are not. */
+export const ABOVE = 'Results not shown';
+export const WHY_LABEL: Record<string, string> = { 'nothing planned': 'Nothing planned', 'not due yet': 'Not due yet', 'no target': 'No target', 'no source': 'Not connected', 'above me': 'Results not shown' };
 /** A key result measured by its activities: the average achievement of the activities, over the months that count. */
 function activityState(db: DB, k: Row, p: Period): KrState {
   const f = krActivityFigures(db, k, p); const un = f.pct == null;
@@ -237,6 +239,7 @@ function activityState(db: DB, k: Row, p: Period): KrState {
 /** Progress, pace and status of a key result for a period. */
 export function krState(db: DB, k: Row, p: Period = currentPeriod('Q'), depth = 0): KrState {
   const ck = `k${k.id}${pkey(p)}`; if (db.cache.has(ck)) return db.cache.get(ck);
+  if (k._above) { const r0: KrState = { target: null, actual: null, progress: null, ratio: null, expected: 0, label: ABOVE, tone: 'none', toDate: false, unplanned: true, why: 'above me' }; db.cache.set(ck, r0); return r0; }
   const e = elapsed(p); const ms = periodMonths(p); let target: number | null = null, actual: number | null = null, progress: number | null = null, toDate = false, unplanned = false, silent = false, why: KrState['why'];
   if (e <= 0) { const r0: KrState = { target: k.measure === 'manual' ? krTarget(db, k, p) : null, actual: null, progress: null, ratio: null, expected: 0, label: 'Not started', tone: 'none', toDate: false, unplanned: true, why: 'not due yet' }; db.cache.set(ck, r0); return r0; }
   if (k.measure === 'children') {
@@ -318,6 +321,7 @@ export function scoredParts(db: DB, o: Row, p: Period, depth = 0): { ks: Row[]; 
 /** Objective score = Σ w·min(progress,1) / Σ w for the period; an objective with no key results takes its children's weighted score. */
 export function objScore(db: DB, o: Row, p: Period = currentPeriod('Q'), depth = 0): number | null {
   const ck = `o${o.id}${pkey(p)}`; if (db.cache.has(ck)) return db.cache.get(ck);
+  if (o._above) { db.cache.set(ck, null); return null; }
   let v: number | null; const { ks: ksP, kids: kidsP } = scoredParts(db, o, p, depth);
   const own = ksP.length ? dueWeighted(db, ksP.map(k => [Number(k.weight) || 1, krState(db, k, p, depth).progress]), p) : null;
   const below = kidsP.length ? dueWeighted(db, kidsP.map(c => [Number(c.weight_to_parent) || 1, objScore(db, c, p, depth + 1)]), p) : null;
@@ -328,20 +332,21 @@ export function objScore(db: DB, o: Row, p: Period = currentPeriod('Q'), depth =
 /** True when everything the objective is measured by (its key results and the objectives below) has nothing planned in the period. */
 export function objUnplanned(db: DB, o: Row, p: Period = currentPeriod('Q'), depth = 0): boolean {
   const ck = `u${o.id}${pkey(p)}`; if (db.cache.has(ck)) return db.cache.get(ck);
+  if (o._above) { db.cache.set(ck, true); return true; }
   const x = scoredParts(db, o, p, depth); const v = !x.ks.length && !x.kids.length;
   db.cache.set(ck, v); return v;
 }
 /** Share (%) of an objective's score taken from its own key results when it also has objectives below it.
     Set per objective by its owner; until set, the default for its level from Studio → Configuration → Scoring. */
 export function ownShare(db: DB, o: Row) { if (o.own_weight != null && o.own_weight !== '') return Number(o.own_weight); const d = db.settings.own_share || {}; return Number(d[o.level] ?? d.default ?? 50); }
-export function objState(db: DB, o: Row, p: Period = currentPeriod('Q')): ReturnType<typeof statusFor> { if (elapsed(p) > 0 && (krsOf(db, o.id).length || childObjectives(db, o.id).length) && objUnplanned(db, o, p)) return { label: 'Nothing due', tone: 'none', ratio: null }; const ks = krsOf(db, o.id); const toDate = ks.length > 0 && ks.every(k => k.measure !== 'manual'); return statusFor(db, objScore(db, o, p), null, elapsed(p), toDate); }
+export function objState(db: DB, o: Row, p: Period = currentPeriod('Q')): ReturnType<typeof statusFor> { if (o._above) return { label: ABOVE, tone: 'none', ratio: null }; if (elapsed(p) > 0 && (krsOf(db, o.id).length || childObjectives(db, o.id).length) && objUnplanned(db, o, p)) return { label: 'Nothing due', tone: 'none', ratio: null }; const ks = krsOf(db, o.id); const toDate = ks.length > 0 && ks.every(k => k.measure !== 'manual'); return statusFor(db, objScore(db, o, p), null, elapsed(p), toDate); }
 /** Organisation score = average of its own objectives. An organisation with nothing measured of its own is scored from what is below it:
  *  the average of its departments or divisions, otherwise of the people in it. It never borrows the score of the level above. */
 export function orgScore(db: DB, orgId: string | null | undefined, p: Period = currentPeriod('Q')): number | null { return orgResult(db, orgId, p).score; }
-export type OrgBasis = 'own' | 'below' | 'people' | 'none';
-export const ORG_BASIS: Record<OrgBasis, string> = { own: 'from its own objectives', below: 'average of the organisations below it', people: 'average of the people in it', none: 'nothing measured yet' };
+export type OrgBasis = 'own' | 'below' | 'people' | 'none' | 'above';
+export const ORG_BASIS: Record<OrgBasis, string> = { own: 'from its own objectives', below: 'average of the organisations below it', people: 'average of the people in it', none: 'nothing measured yet', above: 'results shown to its head' };
 export function orgResult(db: DB, orgId: string | null | undefined, p: Period = currentPeriod('Q'), depth = 0): { score: number | null; basis: OrgBasis } {
-  if (!orgId || depth > 6) return { score: null, basis: 'none' };
+  if (!orgId || depth > 6) return { score: null, basis: 'none' }; if (db.seen && !db.seen.orgs.has(orgId)) return { score: null, basis: 'above' };
   const ck = `g${orgId}${pkey(p)}`; if (db.cache.has(ck)) return db.cache.get(ck);
   let score = orgScoreOwn(db, orgId, p), basis: OrgBasis = 'own';
   if (score == null) { score = avg(db.org_units.filter(u => u.parent_id === orgId && u.active !== false && u.kind !== 'unit').map(u => orgResult(db, u.id, p, depth + 1).score)); basis = 'below'; }
@@ -350,7 +355,7 @@ export function orgResult(db: DB, orgId: string | null | undefined, p: Period = 
 }
 /** Score from the org unit's own objectives only (null when it has none with data). */
 export const isOrgObj = (o: Row) => o.level !== 'individual' && o.status !== 'Archived';
-export function orgScoreOwn(db: DB, orgId: string, p: Period = currentPeriod('Q')) { return dueAvg(db, db.objectives.filter(o => o.org_unit_id === orgId && isOrgObj(o) && liveObj(o) && !objUnplanned(db, o, p)).map(o => objScore(db, o, p)), p); }
+export function orgScoreOwn(db: DB, orgId: string, p: Period = currentPeriod('Q')) { if (db.seen && !db.seen.orgs.has(orgId)) return null; return dueAvg(db, db.objectives.filter(o => o.org_unit_id === orgId && isOrgObj(o) && liveObj(o) && !objUnplanned(db, o, p)).map(o => objScore(db, o, p)), p); }
 /** Whole-subtree score (unit with all its departments and divisions) — used for rankings. */
 /** Line scope for department heads, division heads and team members: the organisation they sit in and everything below it,
     plus the objectives above that their line delivers (not the sibling departments' objectives). null = no restriction. */
@@ -358,6 +363,8 @@ export const LINE_ROLES = ['dept_head', 'div_head', 'employee'];
 export type LineScope = { orgs: Set<string>; objs: Set<string>; people: Set<string> };
 export function lineScope(db: DB, me: Row | null, role: string): LineScope | null {
   if (!me || !LINE_ROLES.includes(role)) return null;
+  // what the database sent is already the line: every objective in it is mine, under me, or above me as text
+  if (db.seen) return { orgs: db.seen.orgs, people: db.seen.people, objs: new Set(db.objectives.filter(o => !o._hidden).map(o => o.id)) };
   const orgs = subtreeIds(db, me.org_unit_id);
   const objs = new Set<string>(db.objectives.filter(o => orgs.has(o.org_unit_id)).map(o => o.id));
   // walk up from every objective of the line to the objectives it delivers
@@ -474,7 +481,7 @@ export type PersonResult = { s: number; org: number | null; personal: number | n
 export function personResult(db: DB, pos: Row, p: Period = currentPeriod('Q'), only?: Set<string>): PersonResult {
   const ck = `pr${pos.id}${pkey(p)}${only ? [...only].join() : ''}`; if (db.cache.has(ck)) return db.cache.get(ck);
   const empty = (basis: string): PersonResult => ({ s: 0, org: null, personal: null, R: null, basis, hr: null, orgLabel: 'Personal work only', segs: [], measured: 0, total: 0, orgOff: false });
-  if (pos.status === 'Vacant') return empty('Vacant position');
+  if (db.seen && !only && !db.seen.people.has(pos.id)) return empty('Not shown'); if (pos.status === 'Vacant') return empty('Vacant position');
   const all = personSegments(db, pos, p); const segs = only ? all.filter(x => only.has(x.org)) : all; const multi = all.length > 1 || (db.position_history || []).some(h => h.position_id === pos.id);
   if (!segs.length) return empty('Not here in this period');
   const src = db.settings.result_rules?.personal_source || 'okr';

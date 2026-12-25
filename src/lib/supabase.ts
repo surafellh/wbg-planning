@@ -6,7 +6,10 @@ const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
 export type Space = 'live' | 'demo';
 export const SPACE: Space = (() => { try { const q = new URLSearchParams(location.search).get('space'); if (q === 'demo' || q === 'live') localStorage.setItem('wbg.space.v2', q); return localStorage.getItem('wbg.space.v2') === 'demo' ? 'demo' : 'live'; } catch { return 'live'; } })();
 export function setSpace(s: Space) { try { localStorage.setItem('wbg.space.v2', s); } catch { /* ignore */ } location.href = '/planning/today'; }
-export const sb = createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true }, global: { headers: { 'x-space': SPACE } } });
+/** The HR view shows everyone's results. It is asked for on purpose, lasts for this browser tab, and the database grants it only to HR. */
+export const HR_VIEW: boolean = (() => { try { return sessionStorage.getItem('wbg.hr') === '1'; } catch { return false; } })();
+export function setHrView(on: boolean) { try { if (on) sessionStorage.setItem('wbg.hr', '1'); else sessionStorage.removeItem('wbg.hr'); } catch { /* ignore */ } location.href = on ? '/planning/insights/people' : '/planning/today'; }
+export const sb = createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true }, global: { headers: { 'x-space': SPACE, ...(HR_VIEW ? { 'x-view': 'hr' } : {}) } } });
 
 /** Read a whole table (pages of 1000 rows). */
 export async function fetchAll(table: string, order = 'id'): Promise<any[]> {

@@ -5,7 +5,8 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useData, useTerms, byId, posName, type DB, type Row } from '../../lib/data';
 import { ORG_BASIS, orgResult, ownerAt, isPlanActivity, ownersOf, plannedIn, activityDue, objScore, objState, krsOf, krState, childObjectives, liveObj, currentPeriod, periodLabel, pct, fmt, orgScoreOwn, orgScore, MONTHS, curMonth, qOfMonth, qMonths, personResult, bandOf, workStats, weekStart, ymd, weekLabel, delivScore, subtreeIds, ownShare, krDrivers, type Period } from '../../lib/calc';
-import { UnitPicker, HowItWorks, Ring, Bar, StatePill, Empty, StatusStack, Seg, LineChart, BarChart, PeriodPicker, usePeriod, Pill } from '../../lib/ui';
+import { seesOrg } from '../../lib/access';
+import { UnitPicker, HowItWorks, Above, Ring, Bar, StatePill, Empty, StatusStack, Seg, LineChart, BarChart, PeriodPicker, usePeriod, Pill } from '../../lib/ui';
 import { unitGoalsTree, goalScore, pillarScore, statusCounts, unitKrs, IdentityModal } from '../Goals';
 import { isHead, headedOrgs } from './Plan';
 import { KrDrawer } from '../Goals';
@@ -37,22 +38,22 @@ export function OurStrategy({ p, scope: scope0 }: { p: Period; scope: 'mine' | '
     const org = byId(db.org_units, o.org_unit_id); const sc = objScore(db, o, p); const st = objState(db, o, p); const kids = kidsOf(db, o).filter(show); const ks = krsOf(db, o.id);
     const mine = o.org_unit_id === me.org_unit_id; const isOpen = open.has(o.id) || mine;
     return <div className={'cnode' + (mine ? ' mine' : '') + (onPath(o) ? '' : ' faint')}>
-      <div className="chead" onClick={() => toggle(o.id)}><Ring p={sc} size={38} />
+      <div className="chead" onClick={() => toggle(o.id)}>{o._above ? <Above /> : <Ring p={sc} size={38} />}
         <span style={{ flex: 1 }}><small>{LEVEL[org?.kind || ''] || 'Organisation'} · {org?.name}{mine ? ' · my organisation' : ''}</small><b>{o.text}</b>
           <span className="mini">{ks.length} {t('key_result', true).toLowerCase()}{o.weight_to_parent != null && depth > 0 ? ` · ${fmt(Number(o.weight_to_parent))}% of the ${t('objective').toLowerCase()} above` : ''}{ks.length && kids.length ? ` · score = ${ownShare(db, o)}% own ${t('key_result', true).toLowerCase()} + ${100 - ownShare(db, o)}% below` : ''} · owned by {posName(db, o.owner_position_id)}</span></span>
         <StatePill s={st} /><span className="mini">{isOpen ? '▾' : '▸'}</span></div>
-      {isOpen && ks.length > 0 && <div className="ckrs">{ks.map(k => { const s = krState(db, k, p); return <div key={k.id} className="krline click" role="button" tabIndex={0} onClick={() => setKr(k.id)} onKeyDown={e => { if (e.key === 'Enter') setKr(k.id); }}><span style={{ flex: 1 }}>{k.title}<div className="mini">{s.target != null ? `${fmt(s.actual, 1)} of ${fmt(s.target, 1)} ${k.uom || ''} · ` : ''}weight {fmt(Number(k.weight) || 0)}%{(() => { const d = krDrivers(db, k.id); return d.acts.length ? ` · ${d.dels.length} deliverables · ${d.done}/${d.acts.length} weekly tasks done` : ''; })()}</div></span><Bar p={s.progress} /><StatePill s={s} /></div>; })}</div>}
+      {isOpen && ks.length > 0 && <div className="ckrs">{ks.map(k => { const s = krState(db, k, p); return <div key={k.id} className="krline click" role="button" tabIndex={0} onClick={() => setKr(k.id)} onKeyDown={e => { if (e.key === 'Enter') setKr(k.id); }}><span style={{ flex: 1 }}>{k.title}<div className="mini">{s.target != null ? `${fmt(s.actual, 1)} of ${fmt(s.target, 1)} ${k.uom || ''} · ` : ''}weight {fmt(Number(k.weight) || 0)}%{(() => { const d = krDrivers(db, k.id); return d.acts.length ? ` · ${d.dels.length} deliverables · ${d.done}/${d.acts.length} weekly tasks done` : ''; })()}</div></span>{!k._above && <><Bar p={s.progress} /><StatePill s={s} /></>}</div>; })}</div>}
       {mine && (() => { const under = new Set(db.objectives.filter(x => x.id === o.id || x.parent_objective_id === o.id).map(x => x.id)); const acts = db.activity_plan_lines.filter(a => isPlanActivity(a) && ownersOf(a).includes(me.id) && under.has(byId(db.key_results, a.key_result_id)?.objective_id) && plannedIn(a, p));
         return acts.length > 0 && <div className="cme"><small>My activities for this {t('objective').toLowerCase()} · {periodLabel(p)}</small>{acts.map(a => { const x = activityDue(a, { ...p, who: me.id }); return <div key={a.id} className="krline"><span style={{ flex: 1 }}>{a.name}</span>{x.pct == null ? <Pill>Not due yet</Pill> : <><Bar p={Math.min(1, x.pct)} /><span className="mini">{pct(Math.min(1, x.pct))}</span></>}</div>; })}</div>; })()}
       {kids.length > 0 && <div className="ckids">{kids.map(c => <Obj key={c.id} o={c} depth={depth + 1} />)}</div>}
     </div>;
   };
   return <div>
-    <div className="clegend"><span><b>Pillar</b> → <b>strategic goal</b> → <b>unit</b> {t('objective', true).toLowerCase()} → <b>department</b> → <b>division</b> → <b>you</b></span><span className="mini">Click an {t('objective').toLowerCase()} to open its {t('key_result', true).toLowerCase()}. Your organisation is highlighted. The ring is the score for {periodLabel(p)}.</span></div>
+    <div className="clegend"><span><b>Pillar</b> → <b>strategic goal</b> → <b>unit</b> {t('objective', true).toLowerCase()} → <b>department</b> → <b>division</b> → <b>you</b></span><span className="mini">Click an {t('objective').toLowerCase()} to open its {t('key_result', true).toLowerCase()}. Your organisation is highlighted. The ring is the score for {periodLabel(p)}.{db.seen && !seesOrg(db, uid) ? ' Levels above you (▲) show what they aim for, without their results.' : ''}</span></div>
     {!tree.length && !loose.length ? <Empty>No cascade for {myOrg?.name} yet — it has no {t('objective', true).toLowerCase()} linked to a strategic goal. {isHead(role) ? 'Link them in Studio → Objective planner.' : 'Your manager links them when planning.'}</Empty> :
       tree.map(({ pil, goals }) => <section key={pil.id} className="cpil">
-        <div className="cpilh"><Ring p={pillarScore(db, pil.id, p)} size={34} /><span><small>{t('pillar')}</small><b>{pil.code} · {pil.name}</b></span></div>
-        {goals.map(({ g, objs }) => <div key={g.id} className="cgoal"><div className="cgoalh"><Ring p={goalScore(db, g.id, p)} size={30} /><span><small>{t('goal')}</small><b>{g.code} {g.name}</b></span></div>
+        <div className="cpilh">{seesOrg(db, uid) && <Ring p={pillarScore(db, pil.id, p)} size={34} />}<span><small>{t('pillar')}</small><b>{pil.code} · {pil.name}</b></span></div>
+        {goals.map(({ g, objs }) => <div key={g.id} className="cgoal"><div className="cgoalh">{seesOrg(db, uid) && <Ring p={goalScore(db, g.id, p)} size={30} />}<span><small>{t('goal')}</small><b>{g.code} {g.name}</b></span></div>
           <div className="ckids">{objs.map(o => <Obj key={o.id} o={o} depth={0} />)}</div></div>)}
       </section>)}
     {loose.length > 0 && <section className="cpil"><div className="cpilh"><span><small>Not linked yet</small><b>{loose.length} {t('objective', true).toLowerCase()} not yet linked to a strategic goal or to an {t('objective').toLowerCase()} above</b></span></div>
@@ -89,14 +90,14 @@ export function StrategicPlan() {
       <div className="kpis" style={{ marginTop: 14 }}>
         <div className="tile"><div className="tv">{tree.length}</div><div className="tl">{t('pillar', true)}</div></div>
         <div className="tile"><div className="tv">{tree.reduce((a, x) => a + x.goals.length, 0)}</div><div className="tl">{t('goal', true)}</div></div>
-        <div className="tile"><div className="tv">{nObj}</div><div className="tl">{t('objective', true)}</div><div className="ts">{krs.length} {t('key_result', true).toLowerCase()}</div></div>
+        {seesOrg(db, uid) && <><div className="tile"><div className="tv">{nObj}</div><div className="tl">{t('objective', true)}</div><div className="ts">{krs.length} {t('key_result', true).toLowerCase()}</div></div>
         <div className="tile"><div className="row"><Ring p={orgScore(db, uid, p)} size={46} /><div className="tl">{periodLabel(p)} score</div></div></div>
-        <div className="tile" style={{ gridColumn: 'span 2' }}><div className="tl" style={{ marginBottom: 6 }}>{t('key_result', true)} — {periodLabel(p)}</div><StatusStack counts={statusCounts(db, krs, p)} /></div>
+        <div className="tile" style={{ gridColumn: 'span 2' }}><div className="tl" style={{ marginBottom: 6 }}>{t('key_result', true)} — {periodLabel(p)}</div><StatusStack counts={statusCounts(db, krs, p)} /></div></>}
       </div>
       {ed && <IdentityModal unit={uid} onClose={() => setEd(false)} />}
-      <section className="lsec"><h3>{unit?.name} {t('pillar', true).toLowerCase()} and {t('goal', true).toLowerCase()} · progress {periodLabel(p)}</h3>
-        {tree.length ? <div className="pilgrid">{tree.map(({ p: pil, goals }) => <div key={pil.id} className="pilcard"><div className="ph"><Ring p={pillarScore(db, pil.id, p)} size={38} /><b>{pil.code} · {pil.name}</b></div>{pil.description && pil.description !== 'Group pillar' && <div className="note">{pil.description}</div>}
-          {goals.map(g => { const gg = byId(db.group_goals, g.group_goal_id); return <div key={g.id} className="lg row"><span style={{ flex: 1 }}>{g.code} {g.name}{g.weight != null && <span className="mini"> · {fmt(Number(g.weight))}% of the pillar</span>}{gg && <div className="mini">serves Group {gg.code} {gg.name}</div>}{g.description && <div className="mini">{g.description}</div>}</span><span className="mini">{pct(goalScore(db, g.id, p))}</span></div>; })}</div>)}</div>
+      <section className="lsec"><h3>{unit?.name} {t('pillar', true).toLowerCase()} and {t('goal', true).toLowerCase()}{seesOrg(db, uid) ? ` · progress ${periodLabel(p)}` : ''}</h3>
+        {tree.length ? <div className="pilgrid">{tree.map(({ p: pil, goals }) => <div key={pil.id} className="pilcard"><div className="ph">{seesOrg(db, uid) && <Ring p={pillarScore(db, pil.id, p)} size={38} />}<b>{pil.code} · {pil.name}</b></div>{pil.description && pil.description !== 'Group pillar' && <div className="note">{pil.description}</div>}
+          {goals.map(g => { const gg = byId(db.group_goals, g.group_goal_id); return <div key={g.id} className="lg row"><span style={{ flex: 1 }}>{g.code} {g.name}{g.weight != null && <span className="mini"> · {fmt(Number(g.weight))}% of the pillar</span>}{gg && <div className="mini">serves Group {gg.code} {gg.name}</div>}{g.description && <div className="mini">{g.description}</div>}</span>{seesOrg(db, uid) && <span className="mini">{pct(goalScore(db, g.id, p))}</span>}</div>; })}</div>)}</div>
           : <p className="note">{unit?.name} has no pillars or goals of its own yet; its work serves the Group goals directly.</p>}</section></>}
     <p className="note">How your organisation's {t('objective', true).toLowerCase()} deliver these goals: <Link to="/cascade">Cascade</Link>.</p>
   </div>;
@@ -110,13 +111,13 @@ export function MyInsights() {
   const orgObjs = db.objectives.filter(o => o.org_unit_id === me.org_unit_id && o.level !== 'individual' && liveObj(o)); const orgKrs = orgObjs.flatMap(o => krsOf(db, o.id));
   const orgQ = [1, 2, 3, 4].map(n => orgScore(db, me.org_unit_id, { t: 'Q', n }));
   const myTrend = months.map(m => personResult(db, me, { t: 'M', n: m }).R);
-  const team = head ? teamOf(db, me, ['unit_head', 'planning_head', 'super_admin', 'group_strategy', 'executive'].includes(role)).filter(x => x.id !== me.id && x.holder_name) : db.positions.filter(x => x.org_unit_id === me.org_unit_id && x.holder_name && x.id !== me.id);
+  const team = head ? teamOf(db, me, ['unit_head', 'planning_head', 'super_admin', 'group_strategy', 'executive'].includes(role)).filter(x => x.id !== me.id && x.holder_name) : [];
   const acts = db.activity_plan_lines.filter(isPlanActivity); const recd = (a: Row, m: number) => { const v = (a.actual_monthly || [])[m - 1]; return v != null && Number(v) !== 0; };
   const recIn = (ids: Set<string>, m: number) => { const due = acts.filter(a => Number((a.monthly || [])[m - 1]) > 0 && ids.has(ownerAt(a, m) || '')); return { due: due.length, done: due.filter(a => recd(a, m)).length }; };
   const mineRec = months.map(m => recIn(new Set([me.id]), m)); const teamIds = new Set(team.map(x => x.id)); const teamRec = months.map(m => recIn(teamIds, m)); const lm = Math.max(1, curMonth() - 1); const share = (x: { due: number; done: number }) => x.due ? x.done / x.due : null;
   const sub = head ? Array.from(subtreeIds(db, me.org_unit_id)).filter(id => id !== me.org_unit_id).map(id => byId(db.org_units, id)!).filter(Boolean) : [];
   return <div className="light wide">
-    <div className="lhead"><div><h1>My insights</h1><p>How {org?.name}, {head ? 'your team' : 'your colleagues'} and you are doing.<HowItWorks><h3>What this page is for</h3><p>How your organisation, your team and you are doing this period: the organisation's score and key results, how much of the plan has been recorded, and your own result. It is read-only: plan and record in Work → Activities.</p></HowItWorks></p></div><PeriodPicker value={p} onChange={setP} /></div>
+    <div className="lhead"><div><h1>My insights</h1><p>How {org?.name}, {head ? 'your team' : ''}{head ? ' and you are doing.' : ''}<HowItWorks><h3>What this page is for</h3><p>How your organisation, your team and you are doing this period: the organisation's score and key results, how much of the plan has been recorded, and your own result. It is read-only: plan and record in Work → Activities.</p></HowItWorks></p></div><PeriodPicker value={p} onChange={setP} /></div>
     <div className="tiles3">
       <Link to="/me" className="ltile"><small>My result · {periodLabel(p)}</small><b>{pct(r.R)} · {bandOf(r.R, db)}</b><Bar p={r.R} /><span>{r.s ? `${Math.round(r.s * 100)}% ${r.orgLabel.split(' · ')[0].toLowerCase()} + ${Math.round((1 - r.s) * 100)}% my work` : 'From my own work'}</span></Link>
       <Link to="/cascade" className="ltile"><small>{org?.name} · {periodLabel(p)}</small><b>{pct(orgScore(db, me.org_unit_id, p))} of targets</b><StatusStack counts={statusCounts(db, orgKrs, p)} compact /><span>See the cascade →</span></Link>

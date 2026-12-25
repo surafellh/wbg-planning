@@ -11,6 +11,8 @@ export function Bar({ p, tone }: { p: number | null; tone?: string }) {
   const w = p == null ? 0 : Math.max(0, Math.min(1, p)) * 100;
   return <span className="bar" role="img" aria-label={pct(p)}><i style={{ width: w + '%' }} className={tone || (p == null ? '' : p >= .95 ? 'good' : p >= .7 ? 'warn' : 'bad')} /></span>;
 }
+/** Stands where a score would be, for a level above the person: they read what it aims for, not how it is doing. */
+export function Above({ size = 38 }: { size?: number }) { return <span data-tip="Above you: its results are not shown" aria-label="Above you, results not shown" style={{ width: size, height: size, flex: 'none', display: 'inline-grid', placeItems: 'center', borderRadius: '50%', border: '1px dashed var(--line2)', color: 'var(--muted)', fontSize: 11 }}>▲</span>; }
 export function Ring({ p, size = 44 }: { p: number | null; size?: number }) {
   const r = size / 2 - 4, c = 2 * Math.PI * r, v = p == null ? 0 : Math.max(0, Math.min(1, p));
   const tone = p == null ? 'var(--line2)' : p >= .95 ? 'var(--good)' : p >= .7 ? 'var(--warn)' : 'var(--bad)';

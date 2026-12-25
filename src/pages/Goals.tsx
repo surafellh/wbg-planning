@@ -1,10 +1,11 @@
 import { useState, useSyncExternalStore } from 'react';
 import { Link } from 'react-router-dom';
 import { Targets } from './work/Plan';
+import { seesOrg } from '../lib/access';
 import { useData, useSave, byId, posName, managerOf, isVacant, visiblePositionIds, type DB, type Row } from '../lib/data';
 import { sb } from '../lib/supabase';
 import { objUnplanned, personOkrs, ontimeCount, krActivities, activityDue, plannedIn, krSources, krState, objScore, objState, krsOf, childObjectives, fmt, pct, MONTHS, periodLabel, periodMonths, krTarget, krActual, monthlyValues, curMonth, qOfMonth, AGG_NAME, DIR_NAME, currentPeriod, orgScore, avg, weighted, dueWeighted, subtreeIds, unitOfObjective, krDrivers, ownShare, liveObj, type Period } from '../lib/calc';
-import { Page, Cmd, Ring, Bar, Pill, Drawer, Empty, Seg, PeriodPicker, usePeriod, StatusStack, Modal, StatePill, OrgFilter, NumIn, ViewTabs, WeightSplit, splitColor, MoreMenu } from '../lib/ui';
+import { Page, Cmd, Above, Ring, Bar, Pill, Drawer, Empty, Seg, PeriodPicker, usePeriod, StatusStack, Modal, StatePill, OrgFilter, NumIn, ViewTabs, WeightSplit, splitColor, MoreMenu } from '../lib/ui';
 
 export const MEASURE: Record<string, [string, string]> = { plan: ['₿', 'From the annual plan'], deliverables: ['✓', 'From deliverables'], children: ['↳', 'From the objectives below'], activities: ['▦', 'From the operating-plan activities'], rollup: ['Σ', "Combined from the team's key results"], manual: ['✎', 'Checked in with evidence'] };
 const LVL: Record<string, string> = { unit: 'Unit', department: 'Department', division: 'Division' };
@@ -17,11 +18,12 @@ export const topObjectives = (db: DB, goalId: string) => db.objectives.filter(o 
 export const unlinked = (db: DB, unit: string) => db.objectives.filter(o => o.unit_id === unit && o.status !== 'Archived' && !o.unit_goal_id && !o.parent_objective_id && !o.parent_kr_id);
 /** All objectives under a goal, at every level (for goal and pillar scores). */
 /** Goal score: its objectives' scores, weighted by each objective's weight in the goal (equal when none set). */
-export function goalScore(db: DB, goalId: string, p: Period) { const os = topObjectives(db, goalId).filter(o => !objUnplanned(db, o, p)); const sh = shares(os, o => o.weight_to_parent); return dueWeighted(db, os.map(o => [sh.get(o) || 0, objScore(db, o, p)]), p); }
+const mayScore = (db: DB, unit: any) => !db.seen || seesOrg(db, unit);
+export function goalScore(db: DB, goalId: string, p: Period) { if (!mayScore(db, byId(db.unit_goals, goalId)?.unit_id)) return null; const os = topObjectives(db, goalId).filter(o => !objUnplanned(db, o, p)); const sh = shares(os, o => o.weight_to_parent); return dueWeighted(db, os.map(o => [sh.get(o) || 0, objScore(db, o, p)]), p); }
 /** A goal whose objectives all have nothing planned in the period is left out of the pillar, not counted as 0. */
 export function goalUnplanned(db: DB, goalId: string, p: Period) { const os = topObjectives(db, goalId); return os.length > 0 && os.every(o => objUnplanned(db, o, p)); }
 /** Pillar score: its goals' scores, weighted by each goal's weight in the pillar (equal when no weights are set). */
-export function pillarScore(db: DB, pillarId: string, p: Period) { const gs = db.unit_goals.filter(g => g.pillar_id === pillarId && !goalUnplanned(db, g.id, p)); return dueWeighted(db, gs.map(g => [Number(g.weight) || (gs.some(x => Number(x.weight)) ? 0 : 1), goalScore(db, g.id, p)]), p); }
+export function pillarScore(db: DB, pillarId: string, p: Period) { if (!mayScore(db, byId(db.unit_pillars, pillarId)?.unit_id)) return null; const gs = db.unit_goals.filter(g => g.pillar_id === pillarId && !goalUnplanned(db, g.id, p)); return dueWeighted(db, gs.map(g => [Number(g.weight) || (gs.some(x => Number(x.weight)) ? 0 : 1), goalScore(db, g.id, p)]), p); }
 
 /** Shares that always add up to 100: weights that are set count as given, the rest split what is left equally; then normalised. */
 export function shares<T>(items: T[], w: (x: T) => any): Map<T, number> {
@@ -112,11 +114,11 @@ export function PersonCascade({ unit, p }: { unit: string; p: Period }) {
 export function WeightChip({ w, of }: { w: number; of: string }) { return <span className="wchip" data-tip={`Carries ${fmt(w)}% of ${of}`}><i><b style={{ width: Math.min(100, w) + '%' }} /></i>{fmt(w)}% of {of}</span>; }
 export function ObjCard({ o, p, onKr, depth = 0, extra }: { o: Row; p: Period; onKr: (id: string) => void; depth?: number; extra?: (o: Row) => React.ReactNode }) {
   const { db, line } = useData(); const [open, setOpen] = useState(depth < 1); if (!db) return null;
-  const ks = krsOf(db, o.id); const kids = childObjectives(db, o.id).concat(db.objectives.filter(c => c.parent_kr_id && c.status !== 'Archived' && ks.some(k => k.id === c.parent_kr_id))).filter(c => c.level !== 'individual').filter(c => !line || line.objs.has(c.id));
+  const ks = krsOf(db, o.id); const kids = childObjectives(db, o.id).concat(db.objectives.filter(c => c.parent_kr_id && c.status !== 'Archived' && ks.some(k => k.id === c.parent_kr_id))).filter(c => c.level !== 'individual' && !c._hidden).filter(c => !line || line.objs.has(c.id));
   const org = byId(db.org_units, o.org_unit_id); const st = objState(db, o, p); const below = o.parent_objective_id || o.parent_kr_id;
   const own = ks.length && kids.length ? ownShare(db, o) : null;
   return <div className="obj">
-    <div className="objh"><Ring p={objScore(db, o, p)} size={40} />
+    <div className="objh">{o._above ? <Above size={40} /> : <Ring p={objScore(db, o, p)} size={40} />}
       <div className="ot">{o.text}<div className="om"><span className="lvl">{LVL[o.level]}</span> {org?.name} · {posName(db, o.owner_position_id)} · {o.status}{o.weight_to_parent != null && below ? <> · <WeightChip w={Number(o.weight_to_parent)} of={o.parent_kr_id ? 'the key result above' : 'the objective above'} /></> : o.unit_goal_id && !below && topObjectives(db, o.unit_goal_id).length > 1 ? <> · <WeightChip w={shares(topObjectives(db, o.unit_goal_id), x => x.weight_to_parent).get(topObjectives(db, o.unit_goal_id).find(x => x.id === o.id)!) || 0} of="the goal" /></> : null}{/Link to check/.test(o.review_note || '') && <> <span className="pill warn" data-tip={o.review_note}>link to check</span></>}</div></div>
       <StatePill s={st} />{extra?.(o)}
     </div>
@@ -149,6 +151,7 @@ export function KrDrawer({ id, onClose, p: p0 }: { id: string; onClose: () => vo
   const k = byId(db.key_results, id); if (!k) return null;
   const o = byId(db.objectives, k.objective_id); const p = p0 || currentPeriod('Q');
   const s = krState(db, k, p); const ys = krState(db, k, { t: 'Y', n: 1 });
+  if (k._above) return <Drawer title="Key result" onClose={onClose}><b style={{ fontSize: 16 }}>{k.title}</b><p className="note">{o?.text}</p><p>{byId(db.org_units, o?.org_unit_id)?.name}{k.year_target != null ? ` · year target ${fmt(Number(k.year_target), 1)} ${k.uom || ''}` : ''}</p><p className="note">This is above you in the cascade. You see what it says, so you know what your work adds to; its results are shown to its owner and the heads above.</p></Drawer>;
   const mayCheck = k.measure === 'manual' && (can('editOKR') || k.owner_position_id === me?.id);
   const hist = db.check_ins.filter(c => c.kr_id === id).sort((a, b) => b.created_at.localeCompare(a.created_at));
   const comments = db.comments.filter(c => c.entity_type === 'kr' && c.entity_id === id).sort((a, b) => b.created_at.localeCompare(a.created_at));
