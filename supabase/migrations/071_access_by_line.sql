@@ -96,7 +96,7 @@ drop policy if exists position_history_r on position_history; create policy posi
 drop policy if exists comments_r on comments; create policy comments_r on comments for select using ((select sees_all()) or created_by = auth.uid() or (entity_type = 'kr' and entity_id in (select my_krs())) or (entity_type = 'objective' and entity_id in (select my_objectives()))
   or (entity_type = 'deliverable' and exists(select 1 from deliverables d where d.id = entity_id)) or (entity_type like 'activity%' and (exists(select 1 from activity_plan_lines a where a.id = entity_id) or exists(select 1 from activities w where w.id = entity_id))));
 drop policy if exists deliverable_files_r on deliverable_files; create policy deliverable_files_r on deliverable_files for select using (by_user = auth.uid() or exists(select 1 from deliverables d where d.id = deliverable_id));
-drop policy if exists evidence_r on storage.objects; create policy evidence_r on storage.objects for select using (bucket_id = 'evidence' and (owner = auth.uid() or exists(select 1 from public.deliverable_files f where f.path = name) or exists(select 1 from public.activity_evidence e where e.path = name)));
+drop policy if exists evidence_r on storage.objects; create policy evidence_r on storage.objects for select using (bucket_id = 'evidence' and (owner = auth.uid() or exists(select 1 from public.deliverable_files f where f.path = objects.name) or exists(select 1 from public.activity_evidence e where e.path = objects.name)));
 
 do $$ declare t text; begin
   foreach t in array array['actuals', 'cash_actual', 'cash_items', 'cash_weekly', 'fund_months', 'funds', 'need_plan', 'need_priority', 'need_schedule', 'rescopes'] loop
