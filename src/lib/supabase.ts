@@ -11,7 +11,9 @@ export type Special = 'hr' | 'finance';
 export const SPECIAL: Special | null = (() => { try { const v = sessionStorage.getItem('wbg.special'); return v === 'hr' || v === 'finance' ? v : null; } catch { return null; } })();
 export const HR_VIEW = SPECIAL === 'hr';
 export function openSpecial(v: Special | null) { try { if (v) sessionStorage.setItem('wbg.special', v); else sessionStorage.removeItem('wbg.special'); } catch { /* ignore */ } location.href = v === 'hr' ? '/planning/insights/people' : v === 'finance' ? '/planning/insights/finance' : '/planning/today'; }
-export const sb = createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true }, global: { headers: { 'x-space': SPACE, ...(SPECIAL ? { 'x-view': SPECIAL } : {}) } } });
+export const sb = createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true }, global: { headers: { 'x-space': SPACE, ...(SPECIAL ? { 'x-view': SPECIAL } : {}) },
+  // the sign-in function accepts only the headers it knows; the view concerns the tables alone
+  fetch: (input, init) => { if (!SPECIAL || !String(input instanceof Request ? input.url : input).includes('/functions/v1/')) return fetch(input, init); const h = new Headers(init?.headers); h.delete('x-view'); return fetch(input, { ...init, headers: h }); } } });
 
 /** Read a whole table (pages of 1000 rows). */
 export async function fetchAll(table: string, order = 'id'): Promise<any[]> {
