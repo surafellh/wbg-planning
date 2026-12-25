@@ -101,8 +101,6 @@ drop policy if exists activities_r on activities; create policy activities_r on 
 drop policy if exists week_reviews_r on week_reviews; create policy week_reviews_r on week_reviews for select using ((select reads_all()) or position_id in (select my_people()));
 drop policy if exists scorecards_r on scorecards; create policy scorecards_r on scorecards for select using ((select reads_all()) or position_id in (select my_people()));
 drop policy if exists behavior_results_r on behavior_results; create policy behavior_results_r on behavior_results for select using (is_group_admin() or (behavior_round_closed(round_id) and ((select reads_all()) or position_id in (select my_people()))));
-drop policy if exists ontime_tasks_r on ontime_tasks; create policy ontime_tasks_r on ontime_tasks for select using ((select reads_all()) or owner_position_id in (select my_people()) or key_result_id in (select my_krs()));
-drop policy if exists ontime_submissions_r on ontime_submissions; create policy ontime_submissions_r on ontime_submissions for select using (exists(select 1 from ontime_tasks t where t.id = task_id));
 drop policy if exists okr_library_r on okr_library; create policy okr_library_r on okr_library for select using ((select reads_all()) or owner_position_id in (select my_people()) or org_unit_id in (select my_result_orgs()));
 drop policy if exists ttl_r on tracker_task_links; create policy ttl_r on tracker_task_links for select using ((select reads_all()) or unit_id in (select my_whole_units()) or lower(dept) in (select lower(o.name) from org_units o where o.id = any(my_lead_org_ids())) or activity_line_id in (select a.id from activity_plan_lines a where a.owner_position_id in (select my_people())));
 drop policy if exists position_history_r on position_history; create policy position_history_r on position_history for select using ((select reads_all()) or position_id in (select my_people()) or org_unit_id in (select my_result_orgs()));
@@ -140,10 +138,13 @@ select _write_rules('deliverables', '{deliverables_w}', 'can_edit_line(unit_id, 
 select _write_rules('week_reviews', '{week_reviews_w}', 'is_my_position(position_id) or can_edit_line(unit_id, null, position_id)');
 select _write_rules('scorecards', '{scorecards_w}', 'is_my_position(position_id) or can_edit_line(unit_of_position(position_id), null, position_id)');
 select _write_rules('scorecard_items', '{scorecard_items_w}', 'exists(select 1 from scorecards s where s.id = scorecard_id and can_edit_line(unit_of_position(s.position_id), null, s.position_id))');
-select _write_rules('ontime_tasks', '{ontime_tasks_w}', 'can_edit_line(unit_id, null, owner_position_id)');
-select _write_rules('ontime_submissions', '{ontime_submissions_w}', 'exists(select 1 from ontime_tasks t where t.id = task_id and can_edit_line(t.unit_id, null, t.owner_position_id))');
 select _write_rules('tracker_task_links', '{ttl_w}', 'can_plan_unit(unit_id) or lower(dept) in (select lower(o.name) from org_units o where o.id = any(my_lead_org_ids()))');
 select _write_rules('project_phases', '{project_phases_w}', 'is_group_admin() or can_plan_unit(unit_id) or in_pmo() or (owner_position_id is not null and can_edit_line(unit_id, null, owner_position_id))');
+do $$ begin if to_regclass('public.ontime_tasks') is not null then   -- on-time tasks are not switched on everywhere
+  drop policy if exists ontime_tasks_r on ontime_tasks; create policy ontime_tasks_r on ontime_tasks for select using ((select reads_all()) or owner_position_id in (select my_people()) or key_result_id in (select my_krs()));
+  drop policy if exists ontime_submissions_r on ontime_submissions; create policy ontime_submissions_r on ontime_submissions for select using (exists(select 1 from ontime_tasks t where t.id = task_id));
+  perform _write_rules('ontime_tasks', '{ontime_tasks_w}', 'can_edit_line(unit_id, null, owner_position_id)');
+  perform _write_rules('ontime_submissions', '{ontime_submissions_w}', 'exists(select 1 from ontime_tasks t where t.id = task_id and can_edit_line(t.unit_id, null, t.owner_position_id))'); end if; end $$;
 drop function public._write_rules(text, text[], text);
 drop policy if exists check_ins_i on check_ins; create policy check_ins_i on check_ins for insert with check (exists(select 1 from objectives o join key_results k on k.objective_id = o.id where k.id = kr_id and can_edit_line(o.unit_id, o.org_unit_id, o.owner_position_id)) or exists(select 1 from key_results k where k.id = kr_id and (is_my_position(k.owner_position_id) or is_my_position(k.updater_position_id))));
 drop policy if exists activity_plan_lines_d on activity_plan_lines; create policy activity_plan_lines_d on activity_plan_lines for delete using ((can_edit_line(unit_id, org_unit_id, owner_position_id) or is_my_position(owner_position_id)) and (is_group_admin() or not is_my_position(owner_position_id) or not flow_on('plan')));
@@ -154,6 +155,7 @@ do $$ declare f text; begin
   select pg_get_functiondef('public.record_activity_actual(uuid,integer,numeric)'::regprocedure) into f;
   if position('public.can_plan_unit(a.unit_id)' in f) = 0 then raise exception 'record_activity_actual changed'; end if;
   execute replace(f, 'public.can_plan_unit(a.unit_id)', 'public.can_edit_line(a.unit_id, a.org_unit_id, own)');
+  if to_regprocedure('public.submit_ontime(uuid,text,date,text,text)') is null then return; end if;
   select pg_get_functiondef('public.submit_ontime(uuid,text,date,text,text)'::regprocedure) into f;
   if position('public.can_plan_unit(t.unit_id)' in f) = 0 then raise exception 'submit_ontime changed'; end if;
   execute replace(f, 'public.can_plan_unit(t.unit_id)', 'public.can_edit_line(t.unit_id, null, t.owner_position_id)'); end $$;
