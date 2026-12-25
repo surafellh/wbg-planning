@@ -1,7 +1,7 @@
 /* Studio → Structure & people → Structure: the organisation as a diagram that can be changed.
    Two charts of the same people: Departments (what sits under what, who heads it) and Reporting lines (who reports to whom).
    Drag a box onto another to move it; click a box to open and edit it. */
-import { hrScope, seesPerson } from '../lib/access';
+import { hrScope, financeScope, seesPerson } from '../lib/access';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as PE } from 'react';
 import { useData, useSave, byId, managerOf, isVacant, ROLE_NAME, roleName, rolesFor, scopeOf, useWindows, type DB, type Row } from '../lib/data';
 import { sb } from '../lib/supabase';
@@ -77,7 +77,7 @@ function Chart({ nodes, onOpen, onDrop, mayDrop, fresh }: { nodes: Node[]; onOpe
 }
 
 export function Structure({ unit, start }: { unit: string; start?: 'place' }) {
-  const { db, me, role } = useData(); const Win = useWindows(); const admin = Win.studioAdmin; const group = Win.structure === 'group'; const mayEdit = Win.structure !== 'none' && (group || me?.unit_id === unit); const save = useSave();
+  const { db, me, role, can: cap } = useData(); const Win = useWindows(); const admin = Win.studioAdmin; const group = Win.structure === 'group'; const mayEdit = Win.structure !== 'none' && (group || me?.unit_id === unit); const save = useSave();
   const [view, setView] = useState<'orgs' | 'people' | 'place'>(start || 'orgs'); const [wide, setWide] = useState(false); const [open, setOpen] = useState<{ org?: string; pos?: string } | null>(null); const [dept, setDept] = useState<Row | null>(null); const [mg, setMg] = useState<{ o: Row; del: boolean } | null>(null);
   const [drop, setDrop] = useState<{ n: Node; to: Node } | null>(null); const [ed, setEd] = useState<Row | null>(null); const [mv, setMv] = useState<{ p: Row; mode: 'transfer' | 'leave' } | null>(null);
   const nodes = useMemo<Node[]>(() => { if (!db) return [];
@@ -96,7 +96,7 @@ export function Structure({ unit, start }: { unit: string; start?: 'place' }) {
   const seats = db.positions.filter(p => p.unit_id === unit && p.holder_name); const got = seats.filter(p => p.user_id).length, can = seats.filter(p => !p.user_id && p.email).length;
   const newPerson = (o: Row): Row => ({ org_unit_id: o.id, unit_id: o.unit_id || o.id, role: 'employee', title: '', holder_name: '', email: '', reports_to_position_id: null });
   return <div>
-    <div className="row" style={{ margin: '10px 0', flexWrap: 'wrap' }}><Seg value={wide ? 'group' : view} options={[['orgs', 'Departments'], ...(mayEdit ? [['place', 'Place people'] as [string, string]] : []), ['people', 'Reporting lines'], ...(group ? [['group', 'Whole Group'] as [string, string]] : [])] as [string, string][]} onChange={v => { setWide(v === 'group'); setView(v === 'people' || v === 'place' ? v : 'orgs'); }} />
+    <div className="row" style={{ margin: '10px 0', flexWrap: 'wrap' }}><Seg value={wide ? 'group' : view} options={[['orgs', 'Departments'], ...(mayEdit ? [['place', 'Place people'] as [string, string]] : []), ['people', 'Reporting lines'], ...(group && cap('seeGroup') ? [['group', 'Whole Group'] as [string, string]] : [])] as [string, string][]} onChange={v => { setWide(v === 'group'); setView(v === 'people' || v === 'place' ? v : 'orgs'); }} />
       <span className="sp" />
       {!wide && <span className="mini">{seats.length} people · {got} in the app · {can} can sign in · {seats.length - got - can} without email</span>}
       {mayOrg && !wide && view === 'orgs' && <button className="btn pri" onClick={() => setDept({ kind: 'department', parent_id: unit, unit_id: unit, name: '' })}>+ Department</button>}
@@ -153,14 +153,15 @@ function PersonPanel({ p, admin, onClose, onOrg, onEdit, onMove }: { p: Row; adm
     {admin && !GROUP.includes(p.role) && <label className="f">May edit the structure, people and titles of<select value={p.structure_scope || ''} onChange={e => save(() => sb.from('positions').update({ structure_scope: e.target.value || null }).eq('id', p.id), ['positions'], 'Saved')}><option value="">Automatic: {SC[auto]}</option><option value="none">Nothing</option><option value="unit">Their own unit</option><option value="group">Every unit</option></select></label>}
     {admin && !GROUP.includes(p.role) && 'group_access' in p && p.user_id !== me?.user_id && <label className="row" style={{ gap: 8, alignItems: 'flex-start', flexWrap: 'nowrap' }}><input type="checkbox" checked={!!p.group_access} onChange={e => { if (!e.target.checked || confirm(`Give ${p.holder_name} Group Strategy access? They can then see and change every unit, its people and the configuration.`)) save(() => sb.rpc('set_group_access', { pid: p.id, v: e.target.checked }), ['positions'], 'Saved'); }} /><span><b>Group Strategy access</b><div className="note">On top of their own role: every unit, approvals and configuration.</div></span></label>}
     {admin && !GROUP.includes(p.role) && 'hr_view' in p && <label className="row" style={{ gap: 8, alignItems: 'flex-start', flexWrap: 'nowrap' }}><input type="checkbox" checked={hrScope(db, [p]) !== 'none'} onChange={e => save(() => sb.rpc('set_hr_view', { pid: p.id, v: e.target.checked }), ['positions'], 'Saved')} /><span><b>HR view</b><div className="note">Can open a separate view with everyone’s results, to read. HR heads have it already.</div></span></label>}
+    {admin && !GROUP.includes(p.role) && 'finance_view' in p && <label className="row" style={{ gap: 8, alignItems: 'flex-start', flexWrap: 'nowrap' }}><input type="checkbox" checked={financeScope(db, [p])} onChange={e => save(() => sb.rpc('set_finance_view', { pid: p.id, v: e.target.checked }), ['positions'], 'Saved')} /><span><b>Finance view</b><div className="note">Can open a separate view with the financial figures of every unit, to read. Group finance heads have it already.</div></span></label>}
     {team.length > 0 && <div><h4>Reports to {String(p.holder_name).split(' ')[0]} · {team.length}</h4>{team.slice(0, 60).map(x => <div key={x.id} className="lg">{x.holder_name}<div className="mini">{x.title}</div></div>)}</div>}
   </Drawer>;
 }
 
 /** Add or edit one person: who, where, what they do, who they report to and how they get in. */
 function PersonModal({ ed, setEd }: { ed: Row; setEd: (r: Row | null) => void }) {
-  const { db, role, me } = useData(); const Win = useWindows(); const save = useSave(); const [warn, setWarn] = useState(''); const [other, setOther] = useState(false); if (!db) return null; const twins = ed.id ? [] : sameName(db, ed.holder_name || '');
-  const units = db.org_units.filter(o => o.kind === 'unit' && o.active !== false && (Win.structure === 'group' || o.id === me?.unit_id)); const locked = !!ed.id && !!byId(db.positions, ed.id)?.user_id && !Win.studioAdmin; const uid = ed.unit_id; const orgs = db.org_units.filter(o => (o.unit_id === uid || o.id === uid) && o.active !== false); const old = ed.id ? byId(db.positions, ed.id) : null; const moved = !!old && old.org_unit_id !== ed.org_unit_id;
+  const { db, role, me, can } = useData(); const Win = useWindows(); const save = useSave(); const [warn, setWarn] = useState(''); const [other, setOther] = useState(false); if (!db) return null; const twins = ed.id ? [] : sameName(db, ed.holder_name || '');
+  const units = db.org_units.filter(o => o.kind === 'unit' && o.active !== false && ((Win.structure === 'group' && can('seeGroup')) || o.id === ed.unit_id || o.id === me?.unit_id)); const locked = !!ed.id && !!byId(db.positions, ed.id)?.user_id && !Win.studioAdmin; const uid = ed.unit_id; const orgs = db.org_units.filter(o => (o.unit_id === uid || o.id === uid) && o.active !== false); const old = ed.id ? byId(db.positions, ed.id) : null; const moved = !!old && old.org_unit_id !== ed.org_unit_id;
   const bosses = db.positions.filter(p => p.holder_name && p.id !== ed.id && (p.unit_id === uid || GROUP.includes(p.role))).sort((a, b) => a.holder_name.localeCompare(b.holder_name)); const em = String(ed.email || '').trim().toLowerCase(); const dup = em && (db.positions_all || db.positions).find(p => p.id !== ed.id && p.status !== 'Archived' && String(p.email || '').toLowerCase() === em);
   const go = async () => { if (em && !/^\S+@\S+\.\S+$/.test(em)) return setWarn('That email does not look right.'); if (dup) return setWarn(`${dup.holder_name || dup.title} already has that email. Open their name and move them instead.`);
     if (await save(() => savePerson({ ...ed, title_raw: undefined, email: em || null }), ['positions'], ed.id ? 'Saved' : em ? 'Added. They get in when they open Planning from the tracker with that email' : 'Added')) setEd(null); };

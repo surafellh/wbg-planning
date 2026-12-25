@@ -1,8 +1,8 @@
 import { Suspense, lazy, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { HappyPopup, JokeToast, SportBanner } from './lib/sport';
 import { NavLink, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
-import { sb, SPACE, setSpace, setHrView } from './lib/supabase';
-import { DataProvider, ROLE_NAME, roleName, type Role, useData, useTerms, useWindows, moduleOn, canEnterActuals } from './lib/data';
+import { sb, SPACE, setSpace, openSpecial } from './lib/supabase';
+import { DataProvider, byId, ROLE_NAME, roleName, type Role, useData, useTerms, useWindows, moduleOn, canEnterActuals } from './lib/data';
 import { weekStart } from './lib/calc';
 import { Seg, HelpProvider } from './lib/ui';
 import { Bell } from './lib/social';
@@ -40,6 +40,7 @@ const Portfolio = lazy(() => import('./pages/studio/More').then(m => ({ default:
 const Backup = lazy(() => import('./pages/studio/More').then(m => ({ default: m.Backup })));
 const ErpReplan = lazy(() => import('./pages/studio/More').then(m => ({ default: m.ErpReplan })));
 const Overview = lazy(() => import('./pages/insights/Insights').then(m => ({ default: m.Overview })));
+const FinancePage = lazy(() => import('./pages/insights/Insights').then(m => ({ default: m.FinancePage })));
 const WhoDoesWhat = lazy(() => import('./pages/insights/Insights').then(m => ({ default: m.WhoDoesWhat })));
 const Monitor = lazy(() => import('./pages/studio/Studio').then(m => ({ default: m.Monitor })));
 const StrategyBuilder = lazy(() => import('./pages/studio/Studio').then(m => ({ default: m.StrategyBuilder })));
@@ -74,12 +75,14 @@ const I: Record<string, string> = {
 const Ico = ({ d }: { d: string }) => <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d={d} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 
 /** The HR view: results of everyone, to read. It has its own pages so it never mixes with HR's work in its own department. */
-const HR_PAGES: [string, string, string][] = [['/insights/people', 'People results', 'people'], ['/insights/performance', 'Departments', 'perf'], ['/okrs', 'OKRs by person', 'goals'], ['/insights/reports', 'Reports', 'reports']];
+const HR_PAGES: [string, string, string][] = [['/insights/people', 'People results', 'people'], ['/insights/performance', 'Departments', 'perf'], ['/okrs', 'OKRs by person', 'goals'], ['/insights/reports', 'Reports', 'reports'], ['/studio/team', 'Structure & people', 'people']];
+/** The finance view: the money of every unit, to read. */
+const FIN_PAGES: [string, string, string][] = [['/insights/finance', 'Financial performance', 'money'], ['/insights/reports', 'Statements', 'reports']];
 function useNavItems(win: Win): { label?: string; fold?: boolean; items: Item[] }[] {
   const { db, me, role, can, view } = useData(); const { t } = useTerms(); const W = useWindows();
   return useMemo(() => {
     if (!db || !me) return [];
-    if (view === 'hr') return [{ label: 'HR view', items: HR_PAGES.map(([to, label, icon]) => ({ to, label, icon: I[icon] })) }];
+    if (view === 'hr' || view === 'finance') return [{ label: view === 'hr' ? 'HR view' : 'Finance view', items: (view === 'hr' ? HR_PAGES.filter(x => x[0] !== '/studio/team' || W.structure === 'group') : FIN_PAGES).map(([to, label, icon]) => ({ to, label, icon: I[icon] })) }];
     if (win === 'work') {
       const lead = role !== 'employee'; const team = lead ? teamOf(db, me, ['unit_head', 'planning_head', 'super_admin', 'group_strategy', 'executive'].includes(role)).filter(x => x.id !== me.id) : []; const ids = new Set(team.map(x => x.id));
       const inbox = toDecide(db, me, role).mine.length + db.objectives.filter(o => o.status === 'Submitted' && ids.has(o.owner_position_id)).length + db.deliverables.filter(d => d.status === 'done' && ids.has(d.owner_position_id)).length + db.week_reviews.filter(r => ids.has(r.position_id) && r.submitted_at && !r.feedback_at).length + db.scorecards.filter(s => ids.has(s.position_id) && s.status === 'Discuss').length;
@@ -98,7 +101,7 @@ function useNavItems(win: Win): { label?: string; fold?: boolean; items: Item[] 
       { label: 'Start here', items: f([{ k: 'okr', fk: 'load', to: '/studio/load-unit', label: 'Load my unit', icon: I.res }, { k: 'okr', to: '/studio/okr', label: `${t('objective')} planner`, icon: I.goals }, { k: 'okr', fk: 'activities', to: '/studio/activities', label: 'Activity plan', icon: I.plan }, { k: 'okr', fk: 'tracker', to: '/studio/tracker-links', label: 'Tracker links', icon: I.plan }]) },
       { label: 'More planning', fold: true, items: f([{ k: 'strategy', to: '/studio/strategy', label: 'Strategy builder', icon: I.strategy }, { k: 'strategy', fk: 'pillars', to: '/studio/pillars', label: 'Pillar contribution', icon: I.strategy }, { k: 'targets', to: '/studio/targets', label: 'Targets & progress', icon: I.plan }, { k: 'revenue', to: '/studio/revenue', label: 'Revenue plan', icon: I.money }, { k: 'budget', to: '/studio/budget', label: 'Budget', icon: I.money }, { k: 'resources', to: '/studio/resources', label: 'Resources & payments', icon: I.res }, { k: 'rescope', to: '/studio/rescope', label: 'Rescope & change requests', icon: I.plan }, { k: 'calendar', to: '/studio/calendar', label: 'Planning calendar', icon: I.week }]) },
       { label: 'Performance', items: f([...(moduleOn(db, 'scorecards') ? [{ k: 'scorecards', to: '/studio/scorecards', label: 'Scorecards', icon: I.card }] : []), { k: 'behaviour', to: '/studio/behaviour', label: 'Behavioural evaluation', icon: I.people }, { k: 'projects', to: '/studio/projects', label: 'Project portfolio', icon: I.plan }, { k: 'risks', to: '/studio/risks', label: 'Risk register', icon: I.goals }, ...(moduleOn(db, 'erp_replan') ? [{ k: 'replan', to: '/studio/replan', label: 'ERP OKR replan', icon: I.goals }] : [])]) }];
-    if (W.studioAdmin) g.push({ label: 'System', items: [{ to: '/studio/team', label: 'Structure & people', icon: I.people }, { to: '/studio/framework', label: 'Configuration', icon: I.cog }, { to: '/studio/people', label: 'People & access', icon: I.people }, { to: '/studio/import', label: 'Data import', icon: I.res }, { to: '/studio/backup', label: 'Backup & restore', icon: I.res }, { to: '/studio/audit', label: 'Changes & undo', icon: I.audit }] });
+    if (W.studioAdmin && view === 'group') g.push({ label: 'System', items: [{ to: '/studio/team', label: 'Structure & people', icon: I.people }, { to: '/studio/framework', label: 'Configuration', icon: I.cog }, { to: '/studio/people', label: 'People & access', icon: I.people }, { to: '/studio/import', label: 'Data import', icon: I.res }, { to: '/studio/backup', label: 'Backup & restore', icon: I.res }, { to: '/studio/audit', label: 'Changes & undo', icon: I.audit }] });
     else { const it = [...(W.team ? [{ to: '/studio/team', label: 'Structure & people', icon: I.people }] : []), ...(W.audit ? [{ to: '/studio/audit', label: 'Changes & undo', icon: I.audit }] : [])]; if (it.length) g.push({ label: 'System', items: it }); }
     return g.filter(x => x.items.length);
   }, [db, me, role, can, t, win, W, view]);
@@ -130,7 +133,7 @@ function Views({ views }: { views: [string, string, ReactNode][] }) {
 }
 
 function Shell() {
-  const { db, loading, error, me, role, viewAs, setViewAs, toastMsg, myPositions, user, view, setView, canHr } = useData();
+  const { db, loading, error, me, role, viewAs, setViewAs, toastMsg, myPositions, user, view, setView, canHr, canFinance } = useData();
   const loc = useLocation(); const nav = useNavigate(); const W = useWindows(); const { t } = useTerms();
   const [side, setSide] = useState(false);
   const win: Win = loc.pathname.startsWith('/insights') ? 'insights' : loc.pathname.startsWith('/studio') ? 'studio' : 'work';
@@ -139,37 +142,40 @@ function Shell() {
   if (loading) return <div className="login"><p className="note">Loading…</p></div>;
   if (error) return <div className="login"><div className="card"><h2>Could not load</h2><p className="note">{error}</p><button className="btn" onClick={() => location.reload()}>Try again</button></div></div>;
   if (!me) return <JoinScreen />;
-  if (view === 'hr' && !HR_PAGES.some(x => loc.pathname === x[0]) && loc.pathname !== '/insights/people-work') return <Navigate to="/insights/people" replace />;
+  const special = view === 'hr' ? HR_PAGES : view === 'finance' ? FIN_PAGES : null;
+  if (special && !special.some(x => loc.pathname === x[0]) && !(view === 'hr' && loc.pathname === '/insights/people-work')) return <Navigate to={special[0][0]} replace />;
+  // the views this person can switch between; without a switch, everyone works in their own unit
+  const planning = view === 'unit' || view === 'group'; const own = planning ? 'My unit' : 'My work';
+  const views: [string, string, string, () => void][] = viewAs ? [] : [[planning ? 'unit' : 'own', own, 'Your own unit, team and work', () => planning ? setView('unit') : openSpecial(null)],
+    ...(planning ? [['group', 'Planning view', 'Every unit', () => setView('group')] as [string, string, string, () => void]] : []), ...(canHr ? [['hr', 'HR view', 'Everyone’s results, to read', () => openSpecial('hr')] as [string, string, string, () => void]] : []), ...(canFinance ? [['finance', 'Finance view', 'Financial figures of every unit, to read', () => openSpecial('finance')] as [string, string, string, () => void]] : [])];
   const isAdmin = myPositions.some(p => p.role === 'super_admin');
-  const wins: [Win, string][] = view === 'hr' ? [] : [['work', 'Work'], ...(W.insights ? [['insights', 'Insights'] as [Win, string]] : []), ...(W.studio ? [['studio', 'Studio'] as [Win, string]] : [])];
+  const wins: [Win, string][] = special ? [] : [['work', 'Work'], ...(W.insights ? [['insights', 'Insights'] as [Win, string]] : []), ...(W.studio ? [['studio', 'Studio'] as [Win, string]] : [])];
   const firstStudio = ['monitor', 'okr', 'targets', 'revenue', 'budget', 'strategy', 'resources', 'rescope', 'calendar', 'scorecards', 'projects'].find(k => W.item(k)) || 'monitor';
   const firstIns = (([['overview', 'overview'], ['me', 'me'], ['org', 'performance'], ['people', 'people'], ['kr', 'kr-followup'], ['reports', 'reports'], ['risks', 'risks'], ['group', 'group']] as [string, string][]).find(([k]) => W.ins(k)) || ['me', 'me'])[1].replace(/^/, '/insights/');
   const go = (w: Win) => nav(w === 'work' ? '/today' : w === 'insights' ? firstIns : '/studio/' + firstStudio);
   const S = (k: string, el: ReactNode, fk?: string) => ok(W.studio && W.item(k, fk), el);
-  const N = (k: string, el: ReactNode) => ok(view === 'hr' || W.ins(k), el);
+  const N = (k: string, el: ReactNode) => ok(!!special || W.ins(k), el);
   const ok = (cond: boolean, el: ReactNode) => cond ? el : <Navigate to="/today" replace />;
   return <div className={'shell win-' + win}>
     <aside className={'side' + (side ? ' open' : '')}>
       <div className="brand"><span>WBG</span>Planning<span className="sp" /><a href="/" title="Back to the weekly tracker" style={{ fontSize: 12, marginRight: 8, color: 'inherit', textDecoration: 'underline' }}>Weekly tracker ↩</a><Bell /></div>
       {W.on('fn.search') && <div style={{ padding: '0 10px 8px' }}><Search /></div>}
       {wins.length > 1 && <div className="winsw" role="tablist" aria-label="Window">{wins.map(([k, l]) => <button key={k} role="tab" aria-selected={win === k} className={win === k ? 'on' : ''} onClick={() => go(k)}>{l}</button>)}</div>}
-      {(view === 'unit' || view === 'group') && <div className="winsw vsw" role="group" aria-label="View">{([['unit', 'My unit', 'Only your own unit: the everyday view'], ['group', 'Planning', 'Every unit: the planning view']] as const).map(([k, l, tip]) => <button key={k} className={view === k ? 'on' : ''} title={tip} aria-pressed={view === k} onClick={() => setView(k)}>{l}</button>)}</div>}
-      {canHr && !viewAs && <div className="winsw vsw" role="group" aria-label="View">{([[false, 'My department', 'Your own work and team'], [true, 'HR view', 'Everyone’s results, to read']] as const).map(([k, l, tip]) => <button key={l} className={(view === 'hr') === k ? 'on' : ''} title={tip} aria-pressed={(view === 'hr') === k} onClick={() => { if ((view === 'hr') !== k) setHrView(k); }}>{l}</button>)}</div>}
       <nav aria-label="Main">{groups.map((g, gi) => <div key={gi} className="navg">{g.fold ? <details open={g.items.some(it => loc.pathname.startsWith(it.to))} key={loc.pathname.startsWith('/studio') ? g.items.some(it => loc.pathname.startsWith(it.to)) + '' : 'x'}><summary className="navl" style={{ cursor: 'pointer' }}>{g.label}</summary>{g.items.map(it => <NavLink key={it.to} to={it.to} className={({ isActive }) => 'mod' + (isActive || (it.to === '/strategy' && loc.pathname.startsWith('/goals')) || (it.to === '/insights/people' && loc.pathname === '/insights/people-work') ? ' on' : '')}><Ico d={it.icon} /><span>{it.label}</span>{it.badge ? <i className="cnt">{it.badge}</i> : null}</NavLink>)}</details> : <>{g.label && <div className="navl">{g.label}</div>}{g.items.map(it => <NavLink key={it.to} to={it.to} className={({ isActive }) => 'mod' + (isActive || (it.to === '/strategy' && loc.pathname.startsWith('/goals')) || (it.to === '/insights/people' && loc.pathname === '/insights/people-work') ? ' on' : '')}><Ico d={it.icon} /><span>{it.label}</span>{it.badge ? <i className="cnt">{it.badge}</i> : null}</NavLink>)}</>}</div>)}</nav>
       <div className="sbot">
         <NavLink to="/profile" className="who" title="My profile and password" style={{ display: 'block', color: 'inherit', textDecoration: 'none' }}><b>{me.holder_name || me.title}</b>{me.title} · {me.group_access || me.acting ? roleName(me) + (me.group_access ? ' + Group' : '') : ROLE_NAME[me.role as Role]} · <u>My profile</u></NavLink>
-        {isAdmin && view !== 'hr' && <SeeAs />}
+        {isAdmin && (viewAs || view === 'group') && <SeeAs />}
         {(SPACE === 'demo' || W.on('fn.demo')) && <button className="mod" onClick={() => setSpace(SPACE === 'demo' ? 'live' : 'demo')} title={SPACE === 'demo' ? 'Go back to the real planning space' : 'Open the practice space — nothing you enter there is real'}><Ico d="M5 4h14v12H5zM9 20h6M12 16v4" /><span>{SPACE === 'demo' ? 'Back to Live' : 'Open Demo'}</span></button>}
         <button className="mod" onClick={signOutBoth}><Ico d="M15 12H4m0 0l4-4m-4 4l4 4M14 4h5a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1h-5" /><span>Sign out</span></button>
       </div>
     </aside>
     <div className="mainw">
       <div className="topm"><button className="burger" onClick={() => setSide(true)} aria-label="Menu">☰</button><b>WBG Planning</b><span className="sp" /><Bell /></div>
+      {views.length > 1 && <div className="viewbar"><div className="seg" role="group" aria-label="View">{views.map(([k, l, tip, go]) => <button key={k} className={view === k ? 'on' : ''} aria-pressed={view === k} title={tip} onClick={() => { if (view !== k) go(); }}>{l}</button>)}</div><span className="note">{view === 'group' ? 'Every unit' : view === 'hr' ? 'Everyone’s results, to read' : view === 'finance' ? 'Financial figures of every unit, to read' : byId(db!.org_units, me.unit_id)?.name}</span></div>}
       {SPACE === 'demo' && <div className="banner warn" style={{ margin: '12px 28px 0' }}><b>Demo</b> — a practice copy to explain how the system works. Anything you enter here is not real and is kept apart from Live. <button className="btn sm" onClick={() => setSpace('live')}>Go to Live</button></div>}
       {W.on('today.sport') && <SportBanner />}
       {!viewAs && W.on('today.happy') && <HappyPopup />}
       {!viewAs && W.on('today.happy') && <JokeToast />}
-      {view === 'hr' && <div className="banner" style={{ margin: '12px 28px 0' }}><b>HR view.</b> Everyone’s results, to read. Your own work and team are in My department. <button className="btn sm" onClick={() => setHrView(false)}>Back to my department</button></div>}
       {viewAs && <div className="banner" style={{ margin: '12px 28px 0' }}>Previewing as <b>{me.holder_name || me.title}</b> ({roleName(me)}). You see exactly what they see. <button className="btn sm" onClick={() => setViewAs(null)}>Back to myself</button></div>}
       <Suspense fallback={<p className="note" style={{ padding: 28 }}>Loading…</p>}><Routes>
         <Route path="/" element={<Navigate to="/today" replace />} />
@@ -205,6 +211,7 @@ function Shell() {
         <Route path="/insights/performance" element={N('org', <PerfOrg />)} />
         <Route path="/insights/people" element={N('people', <PerfPeople />)} />
         <Route path="/insights/reports" element={N('reports', <Reports />)} />
+        <Route path="/insights/finance" element={ok(view === 'finance', <FinancePage />)} />
         <Route path="/insights/group" element={N('group', <GroupView />)} />
         <Route path="/insights/pillars" element={<Navigate to="/insights/reports?tab=pillars" replace />} />
         <Route path="/studio/pillars" element={S('strategy', <PillarMatrix />, 'pillars')} />
@@ -232,7 +239,7 @@ function Shell() {
         <Route path="/studio/framework" element={ok(W.studioAdmin, <Framework />)} />
         <Route path="/studio/people" element={ok(W.studioAdmin, <SettingsPeople />)} />
         <Route path="/studio/import" element={ok(W.studioAdmin, <SettingsImport />)} />
-        <Route path="/studio/team" element={ok(W.team, <Team />)} />
+        <Route path="/studio/team" element={ok(W.team && (view !== 'hr' || W.structure === 'group'), <Team />)} />
         <Route path="/studio/audit" element={ok(W.audit, <Audit />)} />
         <Route path="/studio/backup" element={ok(W.studioAdmin, <Backup />)} />
         {/* old addresses */}

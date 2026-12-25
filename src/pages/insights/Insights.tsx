@@ -21,6 +21,10 @@ export function Overview() {
   </Page>;
 }
 
+/** The finance view: money of every unit, to read. */
+export function FinancePage() { const { db, scopeUnits, scopeLabel } = useData(); if (!db) return null; const ids = scopeUnits.map(u => u.id); const has = db.plan_lines.length + db.actuals.length > 0;
+  return <Page title="Financial performance" desc="Plan and actual of every unit: one unit, all combined, or side by side."><div className="stack">{!has && <p className="banner">No revenue, budget or actual figures have been entered in the app yet. They appear here as soon as units plan them or Finance records them.</p>}<Financial db={db} units={ids} label={scopeLabel + ' combined'} /></div></Page>; }
+
 /* ---------- One objective with what sits below it: how the strategy cascades, who owns each piece, how much each contributes ---------- */
 function ObjNode({ o, p, depth, show, onPick, parentW }: { o: Row; p: Period; depth: number; show: (o: Row) => boolean; onPick: (o: Row) => void; parentW?: number }) {
   const { db } = useData(); const [open, setOpen] = useState(depth < 1); if (!db) return null;

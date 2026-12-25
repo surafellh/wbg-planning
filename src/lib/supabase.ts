@@ -6,10 +6,12 @@ const key = import.meta.env.VITE_SUPABASE_ANON_KEY as string;
 export type Space = 'live' | 'demo';
 export const SPACE: Space = (() => { try { const q = new URLSearchParams(location.search).get('space'); if (q === 'demo' || q === 'live') localStorage.setItem('wbg.space.v2', q); return localStorage.getItem('wbg.space.v2') === 'demo' ? 'demo' : 'live'; } catch { return 'live'; } })();
 export function setSpace(s: Space) { try { localStorage.setItem('wbg.space.v2', s); } catch { /* ignore */ } location.href = '/planning/today'; }
-/** The HR view shows everyone's results. It is asked for on purpose, lasts for this browser tab, and the database grants it only to HR. */
-export const HR_VIEW: boolean = (() => { try { return sessionStorage.getItem('wbg.hr') === '1'; } catch { return false; } })();
-export function setHrView(on: boolean) { try { if (on) sessionStorage.setItem('wbg.hr', '1'); else sessionStorage.removeItem('wbg.hr'); } catch { /* ignore */ } location.href = on ? '/planning/insights/people' : '/planning/today'; }
-export const sb = createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true }, global: { headers: { 'x-space': SPACE, ...(HR_VIEW ? { 'x-view': 'hr' } : {}) } } });
+/** The HR view shows everyone's results, the finance view every unit's money. Each is opened on purpose, lasts for this browser tab, and the database grants it only to HR or finance. */
+export type Special = 'hr' | 'finance';
+export const SPECIAL: Special | null = (() => { try { const v = sessionStorage.getItem('wbg.special'); return v === 'hr' || v === 'finance' ? v : null; } catch { return null; } })();
+export const HR_VIEW = SPECIAL === 'hr';
+export function openSpecial(v: Special | null) { try { if (v) sessionStorage.setItem('wbg.special', v); else sessionStorage.removeItem('wbg.special'); } catch { /* ignore */ } location.href = v === 'hr' ? '/planning/insights/people' : v === 'finance' ? '/planning/insights/finance' : '/planning/today'; }
+export const sb = createClient(url, key, { auth: { persistSession: true, autoRefreshToken: true }, global: { headers: { 'x-space': SPACE, ...(SPECIAL ? { 'x-view': SPECIAL } : {}) } } });
 
 /** Read a whole table (pages of 1000 rows). */
 export async function fetchAll(table: string, order = 'id'): Promise<any[]> {

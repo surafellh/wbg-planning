@@ -15,18 +15,23 @@ export function hrScope(db: DB, seats: Row[]): 'group' | 'unit' | 'none' {
     if (p.structure_scope) return p.structure_scope; return ['dept_head', 'planning_head'].includes(p.role) && isHr(db, p.unit_id) ? 'group' : ['dept_head', 'div_head', 'planning_head'].includes(p.role) ? 'unit' : 'none'; };
   const s = seats.map(of); return s.includes('group') ? 'group' : s.includes('unit') ? 'unit' : 'none';
 }
+/** Heads of the Group's finance function, and anyone Group Strategy gives the finance view to: money figures of every unit, not people's results. */
+export const financeScope = (db: DB, seats: Row[]) => seats.some(p => { if (!here(p) || p.finance_view === false) return false; const u = db.org_units.find(o => o.id === p.unit_id); return p.finance_view || (p.role !== 'employee' && !p.acting && u?.unit_type !== 'business' && /\bfinance\b/i.test(u?.name || '')); });
 function below(db: DB, roots: string[]) { const ids = new Set(roots); let grew = true; while (grew) { grew = false; db.org_units.forEach(o => { if (o.parent_id && ids.has(o.parent_id) && !ids.has(o.id)) { ids.add(o.id); grew = true; } }); } return ids; }
 
 /** The organisations and people whose results these seats may see. */
 export function seenBy(db: DB, seats0: Row[], wholeUnit = false): Seen {
   const seats = seats0.filter(here); const all: Row[] = db.positions_all || db.positions; const mine = new Set(seats.map(p => p.id));
   const planned = new Set(seats.filter(p => wholeUnit || p.role === 'planning_head' || p.plans_for_unit).map(p => p.unit_id).filter(Boolean)); const headed = seats.filter(p => p.role === 'unit_head');
-  const lead = seats.filter(p => { if (!['dept_head', 'div_head', 'finance'].includes(p.role)) return false; const o = db.org_units.find(x => x.id === p.org_unit_id); return !(o?.kind === 'unit' && (p.role === 'finance' || all.some(h => h.org_unit_id === o.id && h.role === 'unit_head' && named(h)))); });
+  const lead = seats.filter(p => { if (!['dept_head', 'div_head', 'finance'].includes(p.role)) return false; const o = db.org_units.find(x => x.id === p.org_unit_id); return !(o?.kind === 'unit' && (p.role === 'finance' || all.some(h => h.org_unit_id === o.id && h.role === 'unit_head' && named(h))))
+    && !(o?.kind === 'department' && p.role === 'div_head' && all.some(h => h.org_unit_id === o.id && h.role === 'dept_head' && named(h))); });
   const led = below(db, lead.map(p => p.org_unit_id)); const orgs = new Set(led); const units = new Set([...planned, ...headed.map(p => p.unit_id)]); db.org_units.forEach(o => { if (units.has(o.unit_id || o.id) || units.has(o.id)) orgs.add(o.id); });
   const people = new Set<string>(mine); const boss = new Map(all.map(p => [p.id, p])); let grew = true;
-  while (grew) { grew = false; all.forEach(p => { if (!people.has(p.id) && p.reports_to_position_id && people.has(p.reports_to_position_id) && boss.get(p.reports_to_position_id)!.role !== 'employee') { people.add(p.id); grew = true; } }); }
+  while (grew) { grew = false; all.forEach(p => { if (!people.has(p.id) && p.reports_to_position_id && people.has(p.reports_to_position_id)) { people.add(p.id); grew = true; } }); }
+  // nobody sees the people above them, also when they lead the department those sit in
+  const over = new Set<string>(); seats.forEach(m => { let b = m.reports_to_position_id, n = 0; while (b && n++ < 12 && !over.has(b)) { over.add(b); b = boss.get(b)?.reports_to_position_id; } });
   all.forEach(p => { if (planned.has(p.unit_id) || headed.some(h => h.unit_id === p.unit_id && !(p.role === 'unit_head' && p.org_unit_id === h.org_unit_id && here(p)))
-    || (led.has(p.org_unit_id) && !seats.some(m => m.org_unit_id === p.org_unit_id && m.role === p.role && here(p) && p.holder_name))) people.add(p.id); });
+    || (led.has(p.org_unit_id) && !over.has(p.id) && !seats.some(m => m.org_unit_id === p.org_unit_id && m.role === p.role && here(p) && p.holder_name))) people.add(p.id); });
   return { orgs, people };
 }
 export const seesPerson = (db: DB, id: string | null | undefined) => !db.seen || (!!id && db.seen.people.has(id));

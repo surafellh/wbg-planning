@@ -3,6 +3,7 @@
 
 alter table positions add column if not exists acting boolean not null default false;
 alter table positions add column if not exists hr_view boolean;
+alter table positions add column if not exists finance_view boolean;
 alter table org_units add column if not exists acting_off boolean not null default false;
 
 -- ---------- who I am ----------
@@ -19,11 +20,20 @@ create or replace function public.reads_all() returns boolean language sql stabl
 create or replace function public.can_see_unit(u uuid) returns boolean language sql stable security definer set search_path to 'public' as $$
   select public.reads_all() or exists(select 1 from positions where user_id = auth.uid() and unit_id = u and status <> 'Archived') $$;
 
-/* The departments I lead, with everything below. A department head placed straight under a unit that has its own head leads no department yet. */
+/* Finance: the heads of the Group's finance function and anyone Group Strategy gives the finance view to. It opens money figures of every unit, not people's results. */
+create or replace function public.finance_scope() returns boolean language sql stable security definer set search_path to 'public' as $$
+  select exists(select 1 from positions p join org_units u on u.id = p.unit_id where p.user_id = auth.uid() and p.status <> 'Archived' and p.finance_view is distinct from false
+    and (p.finance_view or (p.role <> 'employee' and not p.acting and coalesce(u.unit_type, '') <> 'business' and u.name ~* '\mfinance\M'))) $$;
+create or replace function public.finance_on() returns boolean language sql stable security definer set search_path to 'public' as $$
+  select coalesce(nullif(current_setting('request.headers', true), '')::json ->> 'x-view', '') = 'finance' and public.finance_scope() $$;
+
+/* The departments I lead, with everything below. A department head placed straight under a unit that has its own head, or a
+   division head placed straight in a department that has its own head, leads the people who report to them, not the whole of it. */
 create or replace function public.my_lead_org_ids() returns uuid[] language sql stable security definer set search_path to 'public' as $$
   with recursive t as (
     select o.id from org_units o join positions p on p.org_unit_id = o.id where p.user_id = auth.uid() and p.status <> 'Archived' and p.role in ('dept_head', 'div_head', 'finance')
       and not (o.kind = 'unit' and (p.role = 'finance' or exists(select 1 from positions h where h.org_unit_id = o.id and h.role = 'unit_head' and h.holder_name is not null and h.status not in ('Archived', 'Vacant'))))
+      and not (o.kind = 'department' and p.role = 'div_head' and exists(select 1 from positions h where h.org_unit_id = o.id and h.role = 'dept_head' and h.holder_name is not null and h.status not in ('Archived', 'Vacant')))
     union select c.id from org_units c join t on c.parent_id = t.id)
   select coalesce(array_agg(id), '{}') from t $$;
 
@@ -35,16 +45,19 @@ create or replace function public.my_result_orgs() returns setof uuid language s
   select unnest(public.my_lead_org_ids()) union select id from org_units where coalesce(unit_id, id) in (select public.my_whole_units()) $$;
 
 /* The people whose work I see: me, those in the departments I lead, and those who report to me (directly or through someone).
-   A reporting line counts only when it leads to someone who holds a head's seat: the ERP has lines that point at team members.
+   The ERP reporting line counts whatever role the manager was given in the app. Nobody sees the people above them, also when they lead the department those sit in.
    Two heads in the same place are colleagues: neither sees the other, unless one plans for the unit. */
+create or replace function public.above_me() returns setof uuid language sql stable security definer set search_path to 'public' as $$
+  with recursive a as (select reports_to_position_id id, 1 n from positions where user_id = auth.uid() and status <> 'Archived' and reports_to_position_id is not null
+    union select p.reports_to_position_id, n + 1 from positions p join a on a.id = p.id where p.reports_to_position_id is not null and n < 12) select id from a $$;
 create or replace function public.my_people() returns setof uuid language sql stable security definer set search_path to 'public' as $$
   with recursive me as (select * from positions where user_id = auth.uid() and status <> 'Archived'),
-  under as (select id, role from me union select p.id, p.role from positions p join under u on p.reports_to_position_id = u.id where u.role <> 'employee'),
+  under as (select id from me union select p.id from positions p join under u on p.reports_to_position_id = u.id),
   lead as (select unnest(public.my_lead_org_ids()) org)
   select id from under
   union select p.id from positions p where p.unit_id in (select unit_id from me where role = 'planning_head' or plans_for_unit) or ((select public.hr_on()) = 'unit' and p.unit_id in (select unit_id from me))
   union select p.id from positions p join me on me.role = 'unit_head' and me.unit_id = p.unit_id where not (p.role = 'unit_head' and p.org_unit_id = me.org_unit_id and p.status <> 'Archived')
-  union select p.id from positions p join lead on lead.org = p.org_unit_id where not exists(select 1 from me where me.org_unit_id = p.org_unit_id and me.role = p.role and p.status <> 'Archived' and p.holder_name is not null) $$;
+  union select p.id from positions p join lead on lead.org = p.org_unit_id where p.id not in (select public.above_me()) and not exists(select 1 from me where me.org_unit_id = p.org_unit_id and me.role = p.role and p.status <> 'Archived' and p.holder_name is not null) $$;
 
 create or replace function public.my_objectives() returns setof uuid language sql stable security definer set search_path to 'public' as $$
   select id from objectives where owner_position_id in (select public.my_people()) or (org_unit_id in (select public.my_result_orgs()) and (level <> 'individual' or owner_position_id is null)) $$;
@@ -58,10 +71,10 @@ create or replace function public.can_plan_unit(u uuid) returns boolean language
 /* The same rule as my_people(), asked about one person: quick enough to check on every row that is written. */
 create or replace function public.is_under_me(w uuid) returns boolean language sql stable security definer set search_path to 'public' as $$
   with recursive p as (select * from positions where id = w),
-  boss as (select b.id, b.user_id, b.status, b.role, b.reports_to_position_id, 1 n from positions b join p on b.id = p.reports_to_position_id where b.role <> 'employee'
-    union select b.id, b.user_id, b.status, b.role, b.reports_to_position_id, n + 1 from positions b join boss on b.id = boss.reports_to_position_id where b.role <> 'employee' and n < 12)
+  boss as (select b.id, b.user_id, b.status, b.role, b.reports_to_position_id, 1 n from positions b join p on b.id = p.reports_to_position_id
+    union select b.id, b.user_id, b.status, b.role, b.reports_to_position_id, n + 1 from positions b join boss on b.id = boss.reports_to_position_id where n < 12)
   select exists(select 1 from boss where user_id = auth.uid() and status <> 'Archived')
-    or exists(select 1 from p where org_unit_id = any(public.my_lead_org_ids()) and not exists(select 1 from positions me where me.user_id = auth.uid() and me.status <> 'Archived' and me.org_unit_id = p.org_unit_id and me.role = p.role and p.status <> 'Archived' and p.holder_name is not null)) $$;
+    or exists(select 1 from p where org_unit_id = any(public.my_lead_org_ids()) and p.id not in (select public.above_me()) and not exists(select 1 from positions me where me.user_id = auth.uid() and me.status <> 'Archived' and me.org_unit_id = p.org_unit_id and me.role = p.role and p.status <> 'Archived' and p.holder_name is not null)) $$;
 /* OKRs, activities and deliverables: planners of the unit, or the person's own manager line. */
 create or replace function public.can_edit_line(u uuid, o uuid, w uuid) returns boolean language sql stable security definer set search_path to 'public' as $$
   select public.is_group_admin() or exists(select 1 from positions where user_id = auth.uid() and unit_id = u and status <> 'Archived' and (role in ('unit_head', 'planning_head') or plans_for_unit))
@@ -69,7 +82,7 @@ create or replace function public.can_edit_line(u uuid, o uuid, w uuid) returns 
 create or replace function public.can_edit_obj(o uuid) returns boolean language sql stable security definer set search_path to 'public' as $$
   select exists(select 1 from objectives x where x.id = o and (public.can_edit_line(x.unit_id, x.org_unit_id, x.owner_position_id) or (public.is_my_position(x.owner_position_id) and x.status <> 'Approved'))) $$;
 /* Financial results: the unit's head, planners and finance. */
-create or replace function public.can_see_money(u uuid) returns boolean language sql stable security definer set search_path to 'public' as $$ select public.sees_all() or public.can_enter_actuals(u) $$;
+create or replace function public.can_see_money(u uuid) returns boolean language sql stable security definer set search_path to 'public' as $$ select public.sees_all() or public.finance_on() or public.can_enter_actuals(u) $$;
 create or replace function public.leads_in_unit(u uuid) returns boolean language sql stable security definer set search_path to 'public' as $$
   select public.sees_all() or exists(select 1 from positions where user_id = auth.uid() and unit_id = u and status <> 'Archived' and role <> 'employee') $$;
 create or replace function public.in_pmo() returns boolean language sql stable security definer set search_path to 'public' as $$
@@ -102,7 +115,8 @@ do $$ declare t text; begin
   foreach t in array array['actuals', 'cash_actual', 'cash_items', 'cash_weekly', 'fund_months', 'funds', 'need_plan', 'need_priority', 'need_schedule', 'rescopes'] loop
     execute format('drop policy if exists %I on %I', t || '_r', t); execute format('create policy %I on %I for select using (can_see_money(unit_id))', t || '_r', t); end loop;
   foreach t in array array['plan_lines', 'projects'] loop
-    execute format('drop policy if exists %I on %I', t || '_r', t); execute format('create policy %I on %I for select using (leads_in_unit(unit_id))', t || '_r', t); end loop; end $$;
+    execute format('drop policy if exists %I on %I', t || '_r', t); execute format('create policy %I on %I for select using (leads_in_unit(unit_id) or (select finance_on()))', t || '_r', t); end loop; end $$;
+drop policy if exists plan_status_r on plan_status; create policy plan_status_r on plan_status for select using (can_see_unit(unit_id) or (select finance_on()));
 drop policy if exists cash_values_r on cash_values; create policy cash_values_r on cash_values for select using (exists(select 1 from cash_items c where c.id = item_id));
 drop policy if exists kpi_values_r on kpi_values; create policy kpi_values_r on kpi_values for select using (exists(select 1 from kpis k where k.id = kpi_id and can_see_money(k.unit_id)));
 drop policy if exists pmo_r on pmo_projects; create policy pmo_r on pmo_projects for select using ((select in_pmo()) or leads_in_unit(unit_id));
@@ -181,7 +195,7 @@ create or replace function public.approver_of(pid uuid) returns uuid language pl
 declare p positions; b positions; c positions; o org_units; r uuid; n int := 0;
 begin
   select * into p from positions where id = pid; if p.id is null then return null; end if; b := p;
-  while b.reports_to_position_id is not null and n < 8 loop n := n + 1; select * into c from positions where id = b.reports_to_position_id; exit when c.id is null or c.id = pid or c.role = 'employee';   -- a line that points at a team member is not a manager: the department's head decides
+  while b.reports_to_position_id is not null and n < 8 loop n := n + 1; select * into c from positions where id = b.reports_to_position_id; exit when c.id is null or c.id = pid;
     if c.status <> 'Archived' and c.user_id is not null and c.user_id is distinct from p.user_id then return c.id; end if; b := c; end loop;
   select * into o from org_units where id = b.org_unit_id; n := 0;
   while o.id is not null and n < 10 loop n := n + 1; r := null;
@@ -198,14 +212,15 @@ create or replace function public._settle_acting(o uuid) returns void language p
 declare u org_units; one uuid; begin
   select * into u from org_units where id = o; if u.id is null or u.kind not in ('department', 'division') then return; end if;
   -- a proper head has come: the acting one is a team member again
-  if u.active is false or exists(select 1 from positions where org_unit_id = o and not acting and holder_name is not null and status not in ('Archived', 'Vacant') and role <> 'employee') then
+  if u.active is false or exists(select 1 from positions where org_unit_id = o and not acting and holder_name is not null and status not in ('Archived', 'Vacant') and role <> 'employee' and not (u.kind = 'department' and role = 'div_head')) then
     update positions set acting = false, role = 'employee' where org_unit_id = o and acting; update org_units set acting_off = false where id = o and acting_off; return; end if;
   if u.acting_off or exists(select 1 from positions where org_unit_id = o and acting) then return; end if;
-  -- the only team member leads until a head comes; with several and no lead, someone chooses (Structure & people)
-  select min(id::text)::uuid into one from positions where org_unit_id = o and holder_name is not null and status not in ('Archived', 'Vacant') and role = 'employee' having count(*) = 1;
+  -- the only person leads until a head comes; a division head sitting in the department does not count as its head; with several and no lead, someone chooses (Structure & people)
+  select min(id::text)::uuid into one from positions where org_unit_id = o and holder_name is not null and status not in ('Archived', 'Vacant') and role = 'employee'
+    and not exists(select 1 from positions d where d.org_unit_id = o and d.role = 'div_head' and d.holder_name is not null and d.status not in ('Archived', 'Vacant') and u.kind = 'department') having count(*) = 1;
   -- several: the one the others already report to, if there is exactly one
   if one is null then select min(id::text)::uuid into one from (select b.id, count(*) n, rank() over (order by count(*) desc) k from positions a join positions b on b.id = a.reports_to_position_id and b.org_unit_id = o and b.role = 'employee' and b.holder_name is not null and b.status not in ('Archived', 'Vacant')
-    where a.org_unit_id = o and a.role = 'employee' and a.holder_name is not null and a.status not in ('Archived', 'Vacant') group by b.id) x where k = 1 having count(*) = 1; end if;
+    where a.org_unit_id = o and a.role in ('employee', 'div_head') and a.holder_name is not null and a.status not in ('Archived', 'Vacant') group by b.id) x where k = 1 having count(*) = 1; end if;
   if one is not null then update positions set acting = true, role = public._acting_role(o) where id = one; end if; end $$;
 create or replace function public._acting_guard() returns trigger language plpgsql security definer set search_path to 'public' as $$
 begin
@@ -231,14 +246,16 @@ declare u org_units; p positions; begin
     if p.user_id = auth.uid() and not public.is_group_admin() then raise exception 'Someone else has to do this for you'; end if; end if;
   if p_keep then if p.id is null or not p.acting then raise exception 'That person is not the acting head'; end if; if not public._may_role(p.role, p.unit_id) then raise exception 'You cannot give that role'; end if;
     update positions set acting = false, level = public._level_of(role) where id = p.id; return; end if;
-  if p_pid is not null and exists(select 1 from positions where org_unit_id = p_org and not acting and holder_name is not null and status not in ('Archived', 'Vacant') and role <> 'employee') then raise exception '% already has a head', u.name; end if;
+  if p_pid is not null and exists(select 1 from positions where org_unit_id = p_org and not acting and holder_name is not null and status not in ('Archived', 'Vacant') and role <> 'employee' and not (u.kind = 'department' and role = 'div_head')) then raise exception '% already has a head', u.name; end if;
   update org_units set acting_off = (p_pid is null) where id = p_org;
   update positions set acting = false, role = 'employee' where org_unit_id = p_org and acting and id is distinct from p_pid;
   if p_pid is not null and not p.acting then update positions set acting = true, role = public._acting_role(p_org) where id = p_pid; end if; end $$;
 create or replace function public.set_hr_view(pid uuid, v boolean) returns void language plpgsql security definer set search_path to 'public' as $$
 begin if not public.is_group_admin() then raise exception 'Only Group Strategy can give the HR view'; end if; update positions set hr_view = v where id = pid; end $$;
+create or replace function public.set_finance_view(pid uuid, v boolean) returns void language plpgsql security definer set search_path to 'public' as $$
+begin if not public.is_group_admin() then raise exception 'Only Group Strategy can give the finance view'; end if; update positions set finance_view = v where id = pid; end $$;
 
 revoke all on function public._settle_acting(uuid), public._acting_guard(), public._acting_after(), public._acting_role(uuid) from public, anon, authenticated;
-do $$ declare f text; begin foreach f in array array['hr_scope()', 'hr_on()', 'reads_all()', 'my_whole_units()', 'my_result_orgs()', 'my_people()', 'my_objectives()', 'my_krs()', 'is_under_me(uuid)', 'can_edit_line(uuid,uuid,uuid)', 'can_see_money(uuid)', 'leads_in_unit(uuid)', 'in_pmo()', 'line_rest()', 'cascade_above()', 'set_acting_head(uuid,uuid,boolean)', 'set_hr_view(uuid,boolean)'] loop
+do $$ declare f text; begin foreach f in array array['hr_scope()', 'hr_on()', 'reads_all()', 'my_whole_units()', 'my_result_orgs()', 'my_people()', 'my_objectives()', 'my_krs()', 'is_under_me(uuid)', 'can_edit_line(uuid,uuid,uuid)', 'can_see_money(uuid)', 'leads_in_unit(uuid)', 'in_pmo()', 'line_rest()', 'cascade_above()', 'set_acting_head(uuid,uuid,boolean)', 'set_hr_view(uuid,boolean)', 'set_finance_view(uuid,boolean)', 'finance_scope()', 'finance_on()', 'above_me()'] loop
   execute format('revoke all on function public.%s from public, anon', f); execute format('grant execute on function public.%s to authenticated', f); end loop; end $$;
 select public._settle_acting(id) from org_units where kind in ('department', 'division');

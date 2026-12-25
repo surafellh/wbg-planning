@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { sb, fetchAll, fetchAllRpc, HR_VIEW } from './supabase';
-import { asSeenBy, hrScope, seenBy, seesAll, type Seen } from './access';
+import { sb, fetchAll, fetchAllRpc, SPECIAL } from './supabase';
+import { asSeenBy, hrScope, financeScope, seenBy, seesAll, type Seen } from './access';
 import { setCalendar, lineScope, type LineScope } from './calc';
 import { featureOn } from './features';
 
@@ -40,9 +40,9 @@ type Ctx = {
   /** department/division heads and team members: what their line may see; null = unit-wide or Group roles */
   line: LineScope | null;
   /** Group Strategy and planning: their own unit, or every unit. HR: their own department, or everyone (the HR view). */
-  view: View; setView: (v: 'unit' | 'group') => void; canHr: boolean;
+  view: View; setView: (v: 'unit' | 'group') => void; canHr: boolean; canFinance: boolean;
 };
-export type View = 'own' | 'unit' | 'group' | 'hr';
+export type View = 'own' | 'unit' | 'group' | 'hr' | 'finance';
 const C = createContext<Ctx>(null as any);
 export const useData = () => useContext(C);
 
@@ -98,13 +98,16 @@ export function DataProvider({ user, children }: { user: any; children: ReactNod
   // Group Strategy access can be added to someone's own role: they stay head of their department and also see and change every unit
   const role0: Role = me?.group_access && me.role !== 'super_admin' ? 'group_strategy' : (me?.role as Role) || 'none';
   const hr = useMemo(() => raw && !viewAs ? hrScope(raw, myPositions) : 'none', [raw, viewAs, myPositions]); const planning = role0 === 'super_admin' || role0 === 'group_strategy';
-  const view: View = HR_VIEW && hr !== 'none' ? 'hr' : planning ? viewSel : 'own'; const setView = (v: 'unit' | 'group') => { setViewSel(v); try { localStorage.setItem('wbg.view', v); } catch { /* ignore */ } };
+  const fin = useMemo(() => !!raw && !viewAs && financeScope(raw, myPositions), [raw, viewAs, myPositions]);
+  const view: View = SPECIAL === 'hr' && hr !== 'none' ? 'hr' : SPECIAL === 'finance' && fin ? 'finance' : planning ? viewSel : 'own'; const setView = (v: 'unit' | 'group') => { setViewSel(v); try { localStorage.setItem('wbg.view', v); } catch { /* ignore */ } };
   // in the HR view the pages behave as they do for top management: everything to read, nothing to change
-  const role: Role = view === 'hr' ? (hr === 'group' ? 'executive' : 'unit_head') : role0;
+  // someone the ERP names as a manager leads their people here, also when their role in the app is still team member
+  const leads = !!me && role0 === 'employee' && !!raw?.positions.some(p => p.reports_to_position_id === me.id && p.holder_name);
+  const role: Role = view === 'hr' ? (hr === 'group' ? 'executive' : 'unit_head') : view === 'finance' ? 'executive' : leads ? 'div_head' : role0;
   const db = useMemo<DB | null>(() => { if (!raw || !me) return raw; const seats = viewAs ? [me] : myPositions; if (view === 'hr') return { ...raw, cache: new Map(), seen: hr === 'group' ? null : seenBy(raw, seats, true) };
     if (seesAll(seats)) return { ...raw, cache: new Map(), seen: null, focus: view === 'unit' }; return viewAs ? asSeenBy(raw, seats) : { ...raw, cache: new Map(), seen: seenBy(raw, seats) }; }, [raw, me, viewAs, myPositions, view, hr]);
   const planner = !!me?.plans_for_unit;
-  const can = useCallback((cap: string) => cap === 'seeGroup' ? view === 'group' || (role === 'executive' && view !== 'unit') : view !== 'hr' && ((CAPS[cap] || []).includes(role) || (planner && (cap === 'editPlan' || cap === 'editOKR'))), [role, planner, view]);
+  const can = useCallback((cap: string) => cap === 'seeGroup' ? view === 'group' || (role === 'executive' && view !== 'unit') : view !== 'hr' && view !== 'finance' && ((CAPS[cap] || []).includes(role) || (planner && (cap === 'editPlan' || cap === 'editOKR'))), [role, planner, view]);
 
   const units = useMemo(() => (db?.org_units || []).filter(u => u.kind === 'unit' && u.pilot).sort((a, b) => a.sort - b.sort), [db]);
   const unit = useMemo(() => {
@@ -123,7 +126,7 @@ export function DataProvider({ user, children }: { user: any; children: ReactNod
   const toast = useCallback((m: string) => { setToast(m); window.setTimeout(() => setToast(null), 2600); }, []);
 
   const line = useMemo(() => db ? lineScope(db, me, role) : null, [db, me, role]);
-  return <C.Provider value={{ view, setView, canHr: hr !== 'none', line, db, loading, error, user, reload, me, myPositions, role, can, viewAs, setViewAs, unit, setUnit, units, toast, toastMsg, allUnits, setAllUnits, scopeKind, setScopeKind, scopeUnits, scopeLabel }}>{children}</C.Provider>;
+  return <C.Provider value={{ view, setView, canHr: hr !== 'none', canFinance: fin, line, db, loading, error, user, reload, me, myPositions, role, can, viewAs, setViewAs, unit, setUnit, units, toast, toastMsg, allUnits, setAllUnits, scopeKind, setScopeKind, scopeUnits, scopeLabel }}>{children}</C.Provider>;
 }
 
 /** Write helper: run a Supabase call, toast errors, reload the touched tables. */
@@ -214,9 +217,8 @@ export const isVacant = (p: Row | undefined | null) => !p || p.status === 'Vacan
  *  Vacant seats are hollow tubes: they are skipped until someone fills them, then they count again. */
 export function managerOf(db: DB, pos: Row): Row | undefined {
   let o = pos.reports_to_position_id ? byId(db.positions, pos.reports_to_position_id) : undefined; let n = 0;
-  while (o && isVacant(o) && o.role !== 'employee' && n++ < 8) o = o.reports_to_position_id ? byId(db.positions, o.reports_to_position_id) : orgHead(db, o);
-  // a line that points at a team member is not a manager (the ERP has some): the head of the department is
-  if (o && !isVacant(o) && o.role !== 'employee' && o.id !== pos.id) return o;
+  while (o && isVacant(o) && n++ < 8) o = o.reports_to_position_id ? byId(db.positions, o.reports_to_position_id) : orgHead(db, o);
+  if (o && !isVacant(o) && o.id !== pos.id) return o;
   return orgHead(db, pos);
 }
 /* In a unit the unit head comes first, whoever else is placed directly under the unit; and nobody reports to someone of a lower rank in the same place

@@ -179,7 +179,7 @@ export const PAGE_QA: Record<string, { name: string; qa: QA }> = {
   ] },
   '/insights/overview': { name: 'Overview', qa: [
     ['What does this show?', 'The big picture for a unit or for all units: OKR score, key results on pace, work and money against plan.'],
-    ['How do I see a different unit?', 'Use the Unit selector at the top left of the page. Group roles can also pick “All units”.'],
+    ['How do I see a different unit?', 'Only planning, HR and finance look across units. Switch at the top of the page to Planning view, HR view or Finance view; a unit selector then appears on the page.'],
     ['How do I see a different period?', 'Pick Month / Quarter / Half / Year at the top right.'],
     ['Can I click a number?', 'Yes. Most cards open the page with the detail behind them.'],
   ] },

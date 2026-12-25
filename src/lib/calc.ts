@@ -412,6 +412,8 @@ export function measureLevel(db: DB, x: Row): string {
   const org = byIdC(db.org_units, x.org_unit_id); if (!org) return 'employee';
   if (x.role === 'employee') return x.level === 'employee' ? 'employee' : x.level;
   const top = ['unit_head', 'executive', 'super_admin', 'group_strategy']; const other = db.positions.some(o => o.id !== x.id && o.org_unit_id === org.id && top.includes(o.role) && o.holder_name);
+  // a division head placed straight in a department that has its own head leads people there, not the department
+  if (x.role === 'div_head' && org.kind === 'department' && db.positions.some(o => o.id !== x.id && o.org_unit_id === org.id && o.role === 'dept_head' && o.holder_name)) return 'employee';
   if (HEADS.includes(x.role)) return x.role === 'unit_head' || org.kind !== 'unit' ? (x.level === 'group' ? 'unit' : x.level) : other ? 'employee' : 'unit';
   if (org.kind !== 'unit' && org.kind !== 'group') return 'employee';
   return db.positions.some(o => o.id !== x.id && o.org_unit_id === org.id && o.role === 'unit_head' && o.holder_name) ? 'employee' : 'unit';

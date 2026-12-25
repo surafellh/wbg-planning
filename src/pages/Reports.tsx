@@ -329,7 +329,7 @@ export default function Reports() {
   const roots = line ? [...line.orgs].filter(id => !line.orgs.has(byId(db.org_units, id)?.parent_id)) : [];   // a head's report starts at the departments they lead
   const us = scope === 'group' ? scopeUnits.map(u => u.id) : line ? (roots.length ? roots : [me!.org_unit_id]) : [unit]; const name = scope === 'group' ? scopeLabel + ' combined' : byId(db.org_units, unit)?.name || '';
   const every: [string, string][] = [['summary', 'Summary'], ['okr', 'OKRs & goals'], ['org', 'Organisation & people'], ['monthly', 'Monthly deliverables'], ['weekly', 'Weekly activities'], ['fin', 'Financial'], ['pillars', 'Pillar contribution']];
-  const allowed = view === 'hr' ? ['org', 'okr', 'monthly', 'weekly'] : line ? (roots.length ? ['org', 'monthly', 'weekly'] : ['monthly', 'weekly']) : every.map(x => x[0]);
+  const allowed = view === 'finance' ? ['fin'] : view === 'hr' ? ['org', 'okr', 'monthly', 'weekly'] : line ? (roots.length ? ['org', 'monthly', 'weekly'] : ['monthly', 'weekly']) : every.map(x => x[0]);
   const tabs = every.filter(x => allowed.includes(x[0])).sort((a, b) => allowed.indexOf(a[0]) - allowed.indexOf(b[0])); const tab = allowed.includes(sp.get('tab') || '') ? sp.get('tab')! : allowed[0];
   return <Page title="Reports" desc="Operational, OKR, organisational, work and financial performance — for one unit or all units combined." help={<>
     <p><b>Summary</b> — each unit's OKR score, key-result status, revenue and budget use, deliverables and average person result for the period.</p>
